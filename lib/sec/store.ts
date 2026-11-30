@@ -162,6 +162,10 @@ export async function saveFinancials(cik: string, rows: FinancialRow[]): Promise
 // Read in pages until a short page comes back.
 const READ_PAGE = 1000;
 
+// Only what the pages use: leaves out cik (asked for already) and updated_at,
+// so every visit downloads a little less (feat/light-crawlers).
+const FINANCIAL_COLUMNS = "fiscal_year,fiscal_period,line_item,period_end,value,unit,source_tag,accession,filed_at,restated,derived,source";
+
 export async function getStoredFinancials(
   cik: string,
   options: { lineItems?: LineItem[]; period?: FiscalPeriod } = {},
@@ -169,7 +173,7 @@ export async function getStoredFinancials(
   const supabase = createPublicClient();
   const data: FinancialRowDb[] = [];
   for (let from = 0; ; from += READ_PAGE) {
-    let query = supabase.from("sec_financials").select("*").eq("cik", cik);
+    let query = supabase.from("sec_financials").select(FINANCIAL_COLUMNS).eq("cik", cik);
     if (options.lineItems?.length) query = query.in("line_item", options.lineItems);
     if (options.period) query = query.eq("fiscal_period", options.period);
     // A stable total order, so pages never overlap or skip a row.

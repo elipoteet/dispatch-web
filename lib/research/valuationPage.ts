@@ -36,7 +36,8 @@ export type ValuationData = {
   historyStatus: HistoryStatus;
   ranges: Record<MetricKey, RangeStats | null>;
   treasury: TreasuryYield | null;
-  peers: PeerRow[] | null;
+  // "skipped" on a crawler's visit: no peer table at all (feat/light-crawlers).
+  peers: PeerRow[] | null | "skipped";
 };
 
 // The figures a page shows for each kind of company. A bank's free cash flow
@@ -47,10 +48,7 @@ export function metricsFor(kind: FilerKind): MetricKey[] {
 }
 
 
-export async function loadValuation(
-  company: CompanyPage,
-  options: { background: boolean } = { background: true },
-): Promise<ValuationData | null> {
+export async function loadValuation(company: CompanyPage): Promise<ValuationData | null> {
   const fin = company.financials;
   if (!fin || fin.rows.length === 0) return null;
   const asOf = new Date().toISOString().slice(0, 10);
@@ -60,7 +58,9 @@ export async function loadValuation(
   const [split, treasury, peers] = await Promise.all([
     loadSplitSteps(company, finnhubShares, asOf),
     getTenYearTreasury(),
-    loadPeers(company.symbol, fin.cik, options),
+    // A crawler gets no peer table: it cost Finnhub calls (a list, six quotes,
+    // six profiles) and up to 16 database reads per visit.
+    company.crawler ? Promise.resolve("skipped" as const) : loadPeers(company.symbol, fin.cik, { background: true }),
   ]);
 
   // The same market value as the Overview's (todayOnFilings).

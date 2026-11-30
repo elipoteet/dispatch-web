@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import { describe, expect, it } from "vitest";
 import { parseForm4, tradesFromFiling, type InsiderTrade } from "@/lib/sec/form4";
-import { codeLabel, insiderName, isMarketTrade, summarize, summarySentences, tradeLabel, tradeValue, withoutRepeats } from "./insiders";
+import { codeLabel, crawlerSummary, insiderName, isMarketTrade, summarize, summarySentences, tradeLabel, tradeValue, withoutRepeats } from "./insiders";
 import { titleCaseName } from "./format";
 
 const fromFixture = (name: string, filed: string, accession = name): InsiderTrade[] => {
@@ -137,5 +137,17 @@ describe("insiderName", () => {
     expect(filed.map(name)).toEqual(
       expect.arrayContaining(["Stephen B Burke", "Ben Borders", "Robert George Culp IV", "Persis Drell", "Mary Elizabeth Hunsberger", "Marianne Lake", "Timothy S. Teter"]),
     );
+  });
+});
+
+describe("crawlerSummary", () => {
+  const fmt = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+  it("counts the filings and names the latest", () => {
+    expect(crawlerSummary("NVIDIA", [{ filed: "2026-03-02" }, { filed: "2026-11-20" }, { filed: "2025-12-01" }], fmt)).toBe(
+      "NVIDIA's officers, directors and largest owners filed 3 Form 4 reports of trades with the SEC in the past two years, the latest on November 20, 2026.",
+    );
+  });
+  it("says so when there are none", () => {
+    expect(crawlerSummary("Acme", [], fmt)).toBe("No Form 4 filings about Acme in the past two years.");
   });
 });

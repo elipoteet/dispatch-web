@@ -53,7 +53,10 @@ export default async function OverviewPage({ params, searchParams }: Props) {
   const fin = company.financials;
 
   const read = fin ? await readDescription(fin.cik) : null;
-  const scheduled = Boolean(fin && read && needsDescription(read, fin.latestAnnual));
+  // A crawler's visit doesn't produce the quote: that's a 10-K download (2 to
+  // 13 MB) and a parse, and crawlers set off 4,155 of them on 15 and 16
+  // November 2026. It sees the stored quote when there is one.
+  const scheduled = Boolean(fin && read && !company.crawler && needsDescription(read, fin.latestAnnual));
   if (fin && scheduled) {
     const filing = fin.latestAnnual!;
     after(() => generateDescription(fin.cik, filing));
@@ -128,7 +131,7 @@ export default async function OverviewPage({ params, searchParams }: Props) {
       )}
 
       {company.filesReports && company.financialsUnavailable && <p className="rf-note">{company.financialsUnavailable}</p>}
-      {company.filesReports && !fin && !company.financialsUnavailable && (
+      {company.filesReports && !fin && !company.financialsUnavailable && !company.figuresSkipped && (
         <p className="rf-note">The SEC&rsquo;s figures for this company couldn&rsquo;t be loaded just now. Try again in a minute.</p>
       )}
       {!company.filesReports && (

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { TICKER_PATTERN } from "@/lib/ticker";
-import { isCrawler } from "@/lib/research/crawler";
+import { isCrawlerRequest } from "@/lib/research/crawler";
 import { getTickerMonthly, isKnownSymbol } from "@/lib/analysis/tickerChart";
 
 // Backs the MAX range on /research/[ticker]: monthly closes for the whole
@@ -18,6 +18,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ symb
   }
   // A crawler never spends a price request (fix/price-credits). The chart
   // only asks from a click, but the address is in the page's script.
-  if (isCrawler(request.headers.get("user-agent"))) return NextResponse.json({ points: null, busy: false, out: true });
+  if (isCrawlerRequest(request.headers)) return NextResponse.json({ points: null, busy: false, out: true });
   return NextResponse.json(await getTickerMonthly(symbol));
 }

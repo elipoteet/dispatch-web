@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { loadCompanyPage } from "@/lib/research/company";
-import { isCrawler } from "@/lib/research/crawler";
 import { loadValuation, metricsFor, type MetricKey, type ValuationData } from "@/lib/research/valuationPage";
 import type { PeerMissing } from "@/lib/research/peers";
 import { historyWindowStart } from "@/lib/research/valuation";
@@ -93,16 +91,18 @@ function Yields({ data, name }: { data: ValuationData; name: string }) {
 }
 
 function Peers({ data, symbol, name, metrics }: { data: ValuationData; symbol: string; name: string; metrics: MetricKey[] }) {
-  if (!data.peers) {
+  const peers = data.peers;
+  if (peers === "skipped") return null;
+  if (!peers) {
     return <p className="rf-note">Finnhub&rsquo;s list of peers couldn&rsquo;t be loaded just now. Try again in a minute.</p>;
   }
-  if (data.peers.length === 0) {
+  if (peers.length === 0) {
     return <p className="rf-note">Finnhub lists no peers for this company that file with the SEC.</p>;
   }
   const cols = metrics;
   const fmt = (key: MetricKey, v: number | null) => (v == null ? "—" : formatMetric(key, v));
   const growth = (v: number | null) => (v == null ? "—" : `${v >= 0 ? "+" : "-"}${Math.abs(v * 100).toFixed(1)}%`);
-  const loading = data.peers.some((p) => p.status === "loading");
+  const loading = peers.some((p) => p.status === "loading");
   return (
     <>
       <div className="rf-table-scroll" tabIndex={0} role="region" aria-label={`${name} and its peers`}>
@@ -132,7 +132,7 @@ function Peers({ data, symbol, name, metrics }: { data: ValuationData; symbol: s
                 <td>{growth(data.today.revenueGrowth)}</td>
               </tr>
             )}
-            {data.peers.map((p) => (
+            {peers.map((p) => (
               <tr key={p.symbol}>
                 <th scope="row">
                   <a href={`/research/${p.symbol.toLowerCase()}/valuation`}>{shortName(p.name)}</a> <span className="rf-ticker">{p.symbol}</span>
@@ -176,9 +176,9 @@ export default async function ValuationPage({ params }: Props) {
       </div>
     );
   }
-  // A crawler sees stored peers only, and loads none (lib/research/crawler.ts).
-  const data = await loadValuation(company, { background: !isCrawler((await headers()).get("user-agent")) });
+  const data = await loadValuation(company);
   if (!data) {
+    if (company.figuresSkipped) return <div className="rf-tab-body" />;
     return (
       <div className="rf-tab-body">
         <p className="rf-note">The SEC&rsquo;s figures for this company couldn&rsquo;t be loaded just now. Try again in a minute.</p>
@@ -295,6 +295,7 @@ export default async function ValuationPage({ params }: Props) {
         </section>
       )}
 
+      {data.peers !== "skipped" && (
       <section className="rf-sec" aria-labelledby="rf-peers">
         <div className="rf-sechead">
           <div>
@@ -307,6 +308,7 @@ export default async function ValuationPage({ params }: Props) {
         </div>
         <Peers data={data} symbol={company.symbol} name={name} metrics={metrics} />
       </section>
+      )}
 
       <div className="rf-sourceline">
         {sharesLine && <p>{sharesLine}</p>}

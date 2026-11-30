@@ -187,3 +187,13 @@ export function insiderName(filed: string, titleCase: (s: string) => string): st
     .map((part) => (ENTITY_WORDS.test(part) ? part : personName(part)))
     .join(" and ");
 }
+
+// What a crawler's Insiders tab says (feat/light-crawlers): how many Form 4s
+// the SEC's list of filings shows for the past two years, and the latest,
+// without reading the stored trades.
+export function crawlerSummary(name: string, filings: { filed: string }[], date: { format(d: Date): string }): string {
+  if (filings.length === 0) return `No Form 4 filings about ${name} in the past two years.`;
+  const latest = filings.reduce((a, b) => (a.filed > b.filed ? a : b)).filed;
+  const n = filings.length;
+  return `${name}'s officers, directors and largest owners filed ${n.toLocaleString("en-US")} Form 4 ${n === 1 ? "report" : "reports"} of trades with the SEC in the past two years, the latest on ${date.format(new Date(latest))}.`;
+}

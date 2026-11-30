@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { TICKER_PATTERN } from "@/lib/ticker";
-import { isCrawler } from "@/lib/research/crawler";
+import { isCrawlerRequest } from "@/lib/research/crawler";
 import { getTickerIntraday, isKnownSymbol } from "@/lib/analysis/tickerChart";
 
 // Backs the 1D and 1W ranges on /research/[ticker]. Server-only because the
@@ -25,6 +25,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ symb
   }
   // A crawler never spends a price request (fix/price-credits). The chart
   // only asks from a click, but the address is in the page's script.
-  if (isCrawler(request.headers.get("user-agent"))) return NextResponse.json({ points: null, busy: false, out: true });
+  if (isCrawlerRequest(request.headers)) return NextResponse.json({ points: null, busy: false, out: true });
   return NextResponse.json(await getTickerIntraday(symbol));
 }
