@@ -91,6 +91,7 @@ npx vitest run lib/sec/normalize.test.ts -t "name"  # one test by name
   - **Never stored.** `getCompanyFinancials(symbol, { crawler: true })` takes the figures from a 30-day `unstable_cache` entry keyed by company and newest-filing stamp. The entry is filled from a person's current stored copy, or else from the SEC. It never writes to the database. Crawlers stored 4,249 companies on 15–16 November 2026, which was 94% of `sec_financials`.
   - **No 10-K quote produced**, no peer table (no Finnhub peers, no database reads), and no insider tables (the Insiders tab says how many Form 4s the SEC lists, plus an EDGAR link).
   - **No `after()` work.**
+  - **No earnings-release reads.** `loadEarnings` skips `readEarningsRelease` (about ten SEC requests a company), so a crawler's Earnings tab has no outlook quote and no "latest release" line.
   - `CRAWLER_FIGURES=off` gives crawlers only what a person has stored, and leaves the figures out otherwise, with no "try again".
 - A person's first visit to a tab can start storage work through `after()`: the 10-K quote, loading peers' SEC files, two years of insider filings, the 10-K comparison. Headless browsers count as crawlers, so test this with a desktop User-Agent and an `Accept-Language` header.
 - `scripts/crawl/crawl.mjs` walks the six tabs of a fixed sample of companies on a production build and measures each page: CPU, database requests and bytes, writes it tried (all refused by the guard), and other services' calls. The guard's tape (`CRAWL_TAPE`) replays recorded answers, and `CRAWL_EMPTY` simulates the storage cleanup. See the top of the file.
@@ -116,7 +117,7 @@ npx vitest run lib/sec/normalize.test.ts -t "name"  # one test by name
   - A page that is the same for everyone is cached (ISR, or static) and refreshed on an event or a long timer. Check the build's route table: such pages must show ○ or ●, not ƒ.
   - Keep the proxy's `matcher` narrow: it runs, and is billed, on every request it matches, cached pages included.
   - Measure a heavy page's CPU before and after a change (`scripts/cpu/measure.mjs`). A quadratic loop over price history cost 0.5 s a visit until 18 November 2026.
-  - robots.txt keeps crawlers out of query-string variants and turns away AI training crawlers; the Vercel Firewall's AI Crawlers rule should be on Deny.
+  - robots.txt keeps crawlers out of query-string variants and the Insiders and Filings tabs, and turns away AI training crawlers; the Vercel Firewall's AI Crawlers rule should be on Deny.
 - `.github/workflows/vercel-usage.yml` checks Active CPU daily (`scripts/vercel-usage-check.mjs`, the `VERCEL_TOKEN` secret) and opens a GitHub issue at 70% of the limit.
 
 ## Product rules (settled, don't reopen)

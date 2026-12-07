@@ -8,6 +8,10 @@
 // one share basis. That last is the one Twelve Data request this tab can
 // cost, only for a company whose share counts jumped, and shared for a day
 // with the Valuation tab.
+//
+// Crawlers skip the release reads (about ten SEC requests a company): no
+// outlook quote and no "latest release" line; the rest of the tab is as for
+// people.
 
 import { getSubmissions, earningsReleaseFilings } from "@/lib/sec/client";
 import { readEarningsRelease } from "@/lib/sec/releases";
@@ -65,7 +69,9 @@ export async function loadEarnings(company: CompanyPage): Promise<EarningsData |
   const asOf = new Date().toISOString().slice(0, 10);
   const finnhubShares = finnhubShareCount(company.profile, company.quote?.price ?? null);
   const [readings, surprises, split] = await Promise.all([
-    Promise.all(filings.map((f) => readEarningsRelease(company.cik!, f.accession))),
+    company.crawler
+      ? Promise.resolve(filings.map(() => null))
+      : Promise.all(filings.map((f) => readEarningsRelease(company.cik!, f.accession))),
     fetchEarningsSurprises(company.symbol),
     loadSplitSteps(company, finnhubShares, asOf),
   ]);
@@ -98,7 +104,8 @@ export async function loadEarnings(company: CompanyPage): Promise<EarningsData |
     nextLabel: nextQ ? quarterLabel(nextQ.fiscalYear, nextQ.quarter, company.fiscalYearEnd) : null,
     upcoming,
     upcomingInChart: Boolean(upcoming && followsLast(upcoming, quarters)),
-    newestRelease: filings[0] ? { filed: filings[0].filed, url: readings[0]?.url ?? null } : null,
+    // Not for crawlers: unread, the release can't be said to lack an outlook.
+    newestRelease: filings[0] && !company.crawler ? { filed: filings[0].filed, url: readings[0]?.url ?? null } : null,
     quarters,
     estimates: surprises
       ? surprises.slice(0, 4).map((s) => ({

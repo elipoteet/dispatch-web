@@ -17,7 +17,7 @@
 //     second run.
 //   node scripts/crawl/crawl.mjs report <out.json>...
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

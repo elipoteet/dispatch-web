@@ -74,7 +74,7 @@ Supabase sent its answers compressed (gzip), so the compressed column is what co
 | Insiders | 41 ms | 0 |
 | Filings | 52 ms | 1 |
 
-Earnings is now the costly tab: it reads about nine 8-K filings from the SEC for release dates and guidance. Leaving that out for crawlers would be the next lever.
+Earnings was the costly tab: it read about nine 8-K filings from the SEC for release dates and guidance. Since 7 December crawlers skip those reads (no outlook quote, no "latest release" line), and robots.txt asks crawlers to stay off the Insiders and Filings tabs. See "Combined test, 7 December" below.
 
 **What Googlebot sees:**
 - Every page answered 200.
