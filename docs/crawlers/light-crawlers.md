@@ -127,3 +127,17 @@ Earnings was the costly tab: it read about nine 8-K filings from the SEC for rel
   1. Merge this branch; the deploy waits while Vercel is paused.
   2. Run the cleanup before 23 December.
   3. Redeploy as soon as Vercel unpauses, so the old code never runs against the emptied table.
+
+## Combined test, 7 December
+
+`test/combined` = this branch (which includes `fix/price-credits`) + `feat/watcher`, plus two safeguards: crawlers skip Earnings' SEC release reads, and robots.txt asks crawlers to stay off `/research/*/insiders` and `/research/*/filings`.
+- 754 tests pass, `tsc` clean, lint at its baseline, and the build's route table is identical to master's.
+- Crawl, Googlebot, 204 pages, replayed, no writes reaching the network:
+
+| | Server CPU | Database requests | Database download, compressed | SEC requests |
+|---|---|---|---|---|
+| Combined, database as it is | 54 ms | 0.7 | 1.8 KB | 0.2 |
+| Combined, after the cleanup | 79 ms | 0.7 | 0.5 KB | 0.3 |
+
+Earnings for a crawler went from 219 ms and 9.4 SEC requests to 46 ms and none.
+- Caching, on `next start`: a company page is rendered per request (`private, no-store`, no `x-nextjs-cache`), so a person, then Googlebot, then a person each got their own version (chart for people, none for Googlebot). `/screener` is served from the cache for both.
