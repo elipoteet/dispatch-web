@@ -27,7 +27,7 @@ npx vitest run lib/sec/normalize.test.ts -t "name"  # one test by name
 - `TWELVE_DATA_FORCE_BUSY=1` simulates a used-up Twelve Data allowance, for testing the fallbacks.
 - `SCREENER_FORCE_FAILURE=unavailable` (or `not-built`) makes the screener page show its inline failure message, for checking it on `next start`.
 - On Windows, Git Bash rewrites arguments that start with `/` (e.g. `/research/nvda`) into file paths. Use PowerShell for scripts that take URL paths.
-- `node scripts/cpu/measure.mjs <repo> <port> <out.json>` measures server CPU per page on a production build. It runs `next start` behind `scripts/cpu/local-guard.mjs`, which reads the live database but refuses every write. Preload the guard (`NODE_OPTIONS=--import=file:///…/local-guard.mjs`) to run the site locally against production data safely.
+- `node scripts/cpu/measure.mjs <repo> <port> <out.json>` measures server CPU per page on a production build. It runs `next start` behind `scripts/cpu/local-guard.mjs`, which reads the live database but refuses every write (it reads the database address on each request; before 25 November it read it once at load, before `next start` had loaded .env.local, and blocked nothing). Preload the guard (`NODE_OPTIONS=--import=file:///…/local-guard.mjs`) to run the site locally against production data safely.
 
 ## Architecture
 
@@ -51,7 +51,10 @@ npx vitest run lib/sec/normalize.test.ts -t "name"  # one test by name
 
 ### Market data: `lib/providers.ts`
 - Server-only fetch functions, each wrapped in `unstable_cache`.
-- Twelve Data serves daily and intraday prices. Its free allowance is 8 requests a minute, shared by everything, and every call goes through `twelveDataSeries`, which counts them. Twelve Data is the only provider with intraday bars for the session in progress.
+- Twelve Data serves daily and intraday prices. Its free allowance is 8 requests a minute and 800 a day (reset at midnight UTC), shared by everything, and every call goes through `twelveDataSeries`, which counts them. Twelve Data is the only provider with intraday bars for the session in progress.
+- The day's 800 (`lib/prices/budget.ts`, since 25 November 2026, when the site asked for 2,141): requests for visitors stop at 600 and the alerts job may go on to 790, counted in one shared row per day (`price_credit_day`, migration 0032; per server instance until it's pasted). A "for the day" 429 stops Twelve Data until midnight UTC; a Tiingo 429 stops Tiingo until its cap resets. Requests made inside `asPriceCaller("alerts", …)` count as the alerts job's.
+- Crawlers never fetch prices: `loadCompanyPage` skips the daily history when `company.crawler` is set, so a crawler gets the page without the chart, the 52-week range, Valuation's history or (for split-checked companies) Earnings' EPS by quarter, and the chart's on-demand routes turn crawlers away.
+- Daily history is cached per trading session (`lib/analysis/sessions.ts`: a session is finished at 5 pm New York time; NYSE holidays listed through 2027, extend each December), and only finished sessions are kept. When the latest can't be fetched, the newest stored copy from the ten sessions before is shown, dated ("Daily closes through …. Newer prices couldn't be loaded"), never as current. The header's price is always Finnhub's live quote.
 - Tiingo is the price fallback. It is end-of-day only and not split-adjusted, which `splitAdjust` corrects.
 - Finnhub has a separate, larger quota and serves quotes, profiles, estimates, the earnings calendar and the home-page markets tape (`lib/research/markets.ts`). Anything that needs only a live quote must use Finnhub, never Twelve Data.
 
@@ -84,17 +87,25 @@ npx vitest run lib/sec/normalize.test.ts -t "name"  # one test by name
 - Live checks are opt-in (`SCREENER_LIVE=1`); see the top of `lib/screener/*.live.test.ts`.
 
 ### Background work
-- A person's first visit to a tab can start storage work through `after()`: loading peers' SEC files, two years of insider filings, the 10-K comparison. It runs only when `isCrawler()` (`lib/research/crawler.ts`) is false, so crawlers can't fill the database. Headless browsers count as crawlers, so test this with a desktop User-Agent.
+- Crawlers get a lightweight page (feat/light-crawlers; `docs/crawlers/light-crawlers.md`). `isCrawlerRequest` (`lib/research/crawler.ts`) decides once per request in `loadCompanyPage`, as `company.crawler`. The tests are: the User-Agent list, a web address in the User-Agent, Google's helpers, and a missing User-Agent or `Accept-Language`. For a crawler:
+  - **Never stored.** `getCompanyFinancials(symbol, { crawler: true })` takes the figures from a 30-day `unstable_cache` entry keyed by company and newest-filing stamp. The entry is filled from a person's current stored copy, or else from the SEC. It never writes to the database. Crawlers stored 4,249 companies on 15–16 November 2026, which was 94% of `sec_financials`.
+  - **No 10-K quote produced**, no peer table (no Finnhub peers, no database reads), and no insider tables (the Insiders tab says how many Form 4s the SEC lists, plus an EDGAR link).
+  - **No `after()` work.**
+  - **No earnings-release reads.** `loadEarnings` skips `readEarningsRelease` (about ten SEC requests a company), so a crawler's Earnings tab has no outlook quote and no "latest release" line.
+  - `CRAWLER_FIGURES=off` gives crawlers only what a person has stored, and leaves the figures out otherwise, with no "try again".
+- A person's first visit to a tab can start storage work through `after()`: the 10-K quote, loading peers' SEC files, two years of insider filings, the 10-K comparison. Headless browsers count as crawlers, so test this with a desktop User-Agent and an `Accept-Language` header.
+- `scripts/crawl/crawl.mjs` walks the six tabs of a fixed sample of companies on a production build and measures each page: CPU, database requests and bytes, writes it tried (all refused by the guard), and other services' calls. The guard's tape (`CRAWL_TAPE`) replays recorded answers, and `CRAWL_EMPTY` simulates the storage cleanup. See the top of the file.
 - Both cron routes go through `refuseCron` (`lib/cron.ts`): the secret is required, and a preview deployment refuses even with it. Vercel calls crons on production only; this stops a call to a preview's copy of the route.
 - `/api/cron/screener` runs daily at 09:00 UTC (`vercel.json`; see Screener above).
-- `/api/cron/alerts` runs daily (`vercel.json`). It first runs the watchlist RSI and moving-average alerts, which still use the old memo engine in `lib/analysis/` and wait 8 s between tickers to stay inside the Twelve Data allowance. It then refreshes insider filings and filing changes until a 50 s deadline.
+- The alerts job is scheduled from GitHub, not Vercel: `.github/workflows/alerts.yml` runs `scripts/alerts/run.mjs` daily at 00:23 UTC (just after Twelve Data's credits reset; needs the `CRON_SECRET` repository secret). It calls `/api/cron/alerts` one step at a time: `?step=list`, then `?step=ticker&ticker=X` for each watched ticker 8 s apart, then `?step=sec` (insider filings and filing changes, 50 s deadline). `&dry=1` reports without writing; a run started by hand is a dry run by default.
+- Alert rules (`lib/alerts/decide.ts`): prices must run through the latest finished session, or the ticker is skipped and not marked checked; a ticker whose last check is more than two sessions back is re-baselined without alerting, so an outage never produces a burst of old alerts.
 
 ### Supabase
 - Clients:
   - `lib/supabase/server.ts`: per request, with the user's session. Only the auth callback and the member API routes use it. The root layout must not: who is signed in is read in the browser (`components/auth/AuthProvider.tsx`), so pages can be cached.
   - `client.ts`: in the browser.
   - `service.ts`: `createServiceRoleClient` bypasses row-level security, for SEC writes and the cron; `createPublicClient` does anonymous reads.
-- Migrations are SQL files in `supabase/migrations/` that Eli pastes into the Supabase dashboard by hand; there is no migration runner. Everything through `0030` (the screener's tables, publish function, measures and medians, pasted 5 to 15 November 2026) is applied, and the next is `0031`.
+- Migrations are SQL files in `supabase/migrations/` that Eli pastes into the Supabase dashboard by hand; there is no migration runner. Everything through `0030` (the screener's tables, publish function, measures and medians, pasted 5 to 15 November 2026) is applied. `0031` (the watcher's status function, branch `feat/watcher`) and `0032` (the price credit count, branch `fix/price-credits`) are written and not yet pasted; the next new one is `0033`. One-off maintenance SQL that isn't a schema change lives in `supabase/maintenance/` (`diagnose.sql` is read-only; `keep-person-companies.sql` is a proposal and has not been run).
 - The database still holds the social, leaderboard and paper-trading tables. Leave them in place, and don't alter a live table without Eli's sign-off (which is why the version stamps reuse an existing column).
 - The untracked top-level `migrations/` folder is a stray copy of the older migrations.
 
@@ -106,8 +117,9 @@ npx vitest run lib/sec/normalize.test.ts -t "name"  # one test by name
   - A page that is the same for everyone is cached (ISR, or static) and refreshed on an event or a long timer. Check the build's route table: such pages must show ○ or ●, not ƒ.
   - Keep the proxy's `matcher` narrow: it runs, and is billed, on every request it matches, cached pages included.
   - Measure a heavy page's CPU before and after a change (`scripts/cpu/measure.mjs`). A quadratic loop over price history cost 0.5 s a visit until 18 November 2026.
-  - robots.txt keeps crawlers out of query-string variants and turns away AI training crawlers; the Vercel Firewall's AI Crawlers rule should be on Deny.
-- `.github/workflows/vercel-usage.yml` checks Active CPU daily (`scripts/vercel-usage-check.mjs`, the `VERCEL_TOKEN` secret) and opens a GitHub issue at 70% of the limit.
+  - robots.txt keeps crawlers out of query-string variants and the Insiders and Filings tabs, and turns away AI training crawlers; the Vercel Firewall's AI Crawlers rule should be on Deny.
+- A Hobby team can't read its usage through Vercel's API: `POST /v2/billing/costs`, which `vercel billing usage` calls, answers "Plan not found" (HTTP 404), and per-route metrics need the paid Observability Plus (checked 20 November 2026). Watch the dashboard's Usage page.
+- The daily watcher (`.github/workflows/watcher.yml`, `scripts/watcher/watch.mjs`, `docs/watcher/watcher.md`) reads, never writes. It checks the live site and the paused page, that /screener and The Compounder are served from cache, that the screener and alerts jobs ran in 26 hours and the screener published, each starting screen's count against `BASELINES`, Supabase answering, and Twelve Data's daily credits. It opens one GitHub issue when something needs action and a weekly summary on Mondays. Secrets: `SUPABASE_URL`, `SUPABASE_ANON_KEY` (the public key; it reads through `watcher_status()`, migration 0031), `TWELVE_DATA_API_KEY`. Update `BASELINES` when a starting screen changes on purpose.
 
 ## Product rules (settled, don't reopen)
 

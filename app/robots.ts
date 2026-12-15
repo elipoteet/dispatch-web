@@ -45,6 +45,11 @@ export default function robots(): MetadataRoute.Robots {
           // Old Time Machine links and other query strings on a research file;
           // the file itself is the same page without them.
           "/research/*?",
+          // Insiders and Filings: the two tabs with the least that isn't on
+          // EDGAR already. Crawlers that ignore this get a light page anyway
+          // (lib/research/crawler.ts).
+          "/research/*/insiders",
+          "/research/*/filings",
         ],
       },
       { userAgent: AI_TRAINING_CRAWLERS, disallow: "/" },

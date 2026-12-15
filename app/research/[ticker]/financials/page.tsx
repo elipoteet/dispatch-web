@@ -39,6 +39,7 @@ export default async function FinancialsPage({ params }: Props) {
   }
   const fin = company.financials;
   if (!fin || fin.rows.length === 0) {
+    if (company.figuresSkipped) return <div className="rf-tab-body" />;
     return (
       <div className="rf-tab-body">
         <p className="rf-note">The SEC&rsquo;s figures for this company couldn&rsquo;t be loaded just now. Try again in a minute.</p>

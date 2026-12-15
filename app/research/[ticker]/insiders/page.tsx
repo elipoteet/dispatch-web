@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { headers } from "next/headers";
 import { after } from "next/server";
-import { isCrawler } from "@/lib/research/crawler";
 import { notFound } from "next/navigation";
 import { loadCompanyPage } from "@/lib/research/company";
-import { filingIndexUrl, getSubmissions } from "@/lib/sec/client";
+import { filingIndexUrl, getSubmissions, padCik } from "@/lib/sec/client";
 import {
   filingsListedFrom,
   form4Filings,
@@ -14,7 +12,7 @@ import {
   readInsiderFilings,
   storedTrades,
 } from "@/lib/sec/insiders";
-import { insiderName, isMarketTrade, summarize, summarySentences, tradeLabel, tradeValue, withoutRepeats } from "@/lib/research/insiders";
+import { crawlerSummary, insiderName, isMarketTrade, summarize, summarySentences, tradeLabel, tradeValue, withoutRepeats } from "@/lib/research/insiders";
 import { formatMoney, titleCaseName } from "@/lib/research/format";
 
 type Props = {
@@ -76,6 +74,28 @@ export default async function InsidersPage({ params, searchParams }: Props) {
   const asOf = new Date().toISOString().slice(0, 10);
   const since = insiderWindowStart(asOf);
   const filings = form4Filings(submissions, since);
+  // A crawler's visit reads nothing from the database: what the SEC's list of
+  // filings says (already loaded for the page) and a link to the filings.
+  if (company.crawler) {
+    return (
+      <div className="rf-tab-body">
+        <section className="rf-sec rf-next" aria-labelledby="rf-insider-year">
+          <div>
+            <div className="rf-lbl rf-kicker">Past two years</div>
+            <h2 className="rf-h2" id="rf-insider-year">
+              Insider filings
+            </h2>
+          </div>
+          <p className="rf-next-line">{crawlerSummary(company.name, filings, LONG_DATE)}</p>
+          <p className="rf-next-line rf-muted">
+            <a href={`https://www.sec.gov/cgi-bin/own-disp?action=getissuer&CIK=${padCik(cik)}`} target="_blank" rel="noopener noreferrer">
+              Form 4 filings about {company.name} at the SEC ↗
+            </a>
+          </p>
+        </section>
+      </div>
+    );
+  }
   const read = await readAccessions(cik, since);
   if (!read) {
     return (
@@ -86,11 +106,9 @@ export default async function InsidersPage({ params, searchParams }: Props) {
   }
 
   const missing = filings.filter((f) => !read.has(f.accession));
-  // A crawler sees what's stored and reads nothing (lib/research/crawler.ts).
-  const person = !isCrawler((await headers()).get("user-agent"));
-  if (person && missing.length) await readInsiderFilings(cik, missing.slice(0, READ_NOW));
+  if (missing.length) await readInsiderFilings(cik, missing.slice(0, READ_NOW));
   const later = missing.slice(READ_NOW, READ_NOW + READ_AFTER);
-  if (person && later.length && !inFlight.has(cik)) {
+  if (later.length && !inFlight.has(cik)) {
     inFlight.add(cik);
     after(async () => {
       try {

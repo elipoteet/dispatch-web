@@ -7,6 +7,7 @@
 // Stage 1 has no UI. This is the seam the Financials, Valuation and Earnings
 // tabs will all sit on in later stages.
 
+import { unstable_cache } from "next/cache";
 import {
   fetchCompanyFacts,
   getSubmissions,
@@ -131,7 +132,73 @@ async function fillCapexGaps(symbol: string, rows: FinancialRow[]): Promise<Fina
   return merged;
 }
 
-export async function getCompanyFinancials(symbolRaw: string): Promise<CompanyFinancials | null> {
+// —— Building a company's rows from the SEC ——
+// The one place the facts file is downloaded and normalised, for a person's
+// first visit (then stored) and for a crawler's (then only cached, below).
+type Built =
+  | { kind: "rows"; rows: FinancialRow[]; suppression: { items: LineItem[]; reason: string } | null }
+  | { kind: "none"; reason: NoFinancialsReason }
+  | { kind: "missing" };
+
+async function buildFromSec(cik: string, symbol: string, sic: string | null | undefined): Promise<Built> {
+  let facts: CompanyFacts;
+  try {
+    facts = await fetchCompanyFacts(cik);
+  } catch (err) {
+    if (err instanceof NoSecDataError) return { kind: "missing" };
+    throw err;
+  }
+  const { rows: secRows, suppression } = normalizeCompanyFacts(facts, { sic });
+  // Banks and insurers have capex suppressed on purpose; do not go looking for
+  // a figure we have decided not to show.
+  const rows = suppression?.items.includes("capex") ? secRows : await fillCapexGaps(symbol, secRows);
+  // Say why there's nothing, rather than showing an empty table.
+  if (rows.length === 0) return { kind: "none", reason: isIfrsFiler(facts) ? "ifrs" : "no-annual" };
+  return { kind: "rows", rows, suppression };
+}
+
+// —— Crawlers: figures from a 30-day cache, never stored ——
+// A crawler's visit doesn't put a company in the database. Before 25 November
+// 2026 it did: crawlers following the screener's links stored 4,249 companies
+// on 15 and 16 November, about 2.6 million rows and 94% of sec_financials,
+// which took the database past the free plan's 500 MB.
+//
+// Instead a crawler's figures are kept in the server's cache for 30 days,
+// keyed by the company and its newest filing (the same stamp the database
+// keeps, so a new filing or a new normaliser version is a new entry). Filled
+// from the database when a person has stored the company and it's current,
+// otherwise from the SEC. So Google sees the same figures as people, a company
+// nobody opens drops out of the cache by itself, and a crawler reads
+// sec_financials at most once a month per company. Failures throw and aren't
+// cached.
+async function crawlerBuildRaw(cik: string, symbol: string, stamp: string, sic: string | null): Promise<Built> {
+  const stored = await getStoredCompany(cik);
+  if (stored && stored.latestAccession === stamp) {
+    const rows = await getStoredFinancials(cik);
+    if (rows.length > 0) return { kind: "rows", rows, suppression: suppressedItems(stored.filerType) };
+  }
+  return buildFromSec(cik, symbol, sic);
+}
+
+const crawlerBuild = unstable_cache(crawlerBuildRaw, ["crawlerFinancials", "v1"], { revalidate: 30 * 24 * 60 * 60 });
+
+// CRAWLER_FIGURES=off: crawlers get only what a person has stored, and no
+// figures otherwise, with no use of the cache. The fallback if Vercel's cache
+// allowance turns out to be the tighter limit.
+function crawlerFiguresOff(): boolean {
+  return process.env.CRAWLER_FIGURES === "off";
+}
+
+export type FinancialsOptions = {
+  // A crawler's visit (lib/research/crawler.ts): never writes to the database.
+  crawler?: boolean;
+};
+
+// Thrown for a crawler when CRAWLER_FIGURES=off and no person has stored the
+// company: the page leaves the figures out without a "try again".
+export class FiguresSkippedError extends Error {}
+
+export async function getCompanyFinancials(symbolRaw: string, options: FinancialsOptions = {}): Promise<CompanyFinancials | null> {
   const symbol = symbolRaw.trim().toUpperCase();
   const ref = await lookupCik(symbol);
   // No CIK means no SEC filer under that symbol — an ETF, an index, a crypto
@@ -144,6 +211,31 @@ export async function getCompanyFinancials(symbolRaw: string): Promise<CompanyFi
   const newest = submissions ? latestFiling(submissions, ["10-K", "10-Q"]) : null;
   const exchange = exchangeOf(submissions, symbol);
   const latestAnnual = submissions ? latestFiling(submissions, ANNUAL_FORMS) : null;
+  const fromSubmissions = {
+    cik: ref.cik,
+    symbol: ref.symbol,
+    name: submissions?.name ?? ref.name,
+    sic: submissions?.sic ?? null,
+    sicDescription: submissions?.sicDescription ?? null,
+    fiscalYearEnd: submissions?.fiscalYearEnd ?? null,
+    filerKind,
+    exchange,
+    latestAnnual,
+  };
+
+  if (options.crawler) {
+    const stamp = newest ? accessionStamp(newest.accession) : "none";
+    if (crawlerFiguresOff()) {
+      const stored = await getStoredCompany(ref.cik);
+      const rows = stored && stored.latestAccession === stamp ? await getStoredFinancials(ref.cik) : [];
+      if (!stored || rows.length === 0) throw new FiguresSkippedError(`${symbol}: no stored figures for a crawler`);
+      return { ...fromSubmissions, filerKind: stored.filerType, suppression: suppressedItems(stored.filerType), rows, source: "store" };
+    }
+    const built = await crawlerBuild(ref.cik, ref.symbol, stamp, submissions?.sic ?? null);
+    if (built.kind === "missing") return null;
+    if (built.kind === "none") throw new NoFinancialsError(noFinancialsMessage(built.reason, fromSubmissions.name), built.reason);
+    return { ...fromSubmissions, suppression: built.suppression, rows: built.rows, source: "sec" };
+  }
 
   const stored = await getStoredCompany(ref.cik);
   const upToDate = Boolean(stored && newest && stored.latestAccession === accessionStamp(newest.accession));
@@ -170,11 +262,10 @@ export async function getCompanyFinancials(symbolRaw: string): Promise<CompanyFi
 
   // Either we have never seen this company, or it has filed since we last
   // looked. Download the facts once and normalise.
-  let facts;
+  let built: Built;
   try {
-    facts = await fetchCompanyFacts(ref.cik);
+    built = await buildFromSec(ref.cik, ref.symbol, submissions?.sic);
   } catch (err) {
-    if (err instanceof NoSecDataError) return null;
     // A transient SEC failure should not lose whatever is already stored.
     const fallback = await getStoredFinancials(ref.cik);
     if (fallback.length > 0 && stored) {
@@ -196,16 +287,9 @@ export async function getCompanyFinancials(symbolRaw: string): Promise<CompanyFi
     throw err;
   }
 
-  const { rows: secRows, suppression } = normalizeCompanyFacts(facts, { sic: submissions?.sic });
-  // Banks and insurers have capex suppressed on purpose; do not go looking for
-  // a figure we have decided not to show.
-  const rows = suppression?.items.includes("capex") ? secRows : await fillCapexGaps(ref.symbol, secRows);
-
-  if (rows.length === 0) {
-    // Say why there's nothing, rather than showing an empty table.
-    const reason: NoFinancialsReason = isIfrsFiler(facts) ? "ifrs" : "no-annual";
-    throw new NoFinancialsError(noFinancialsMessage(reason, submissions?.name ?? ref.name), reason);
-  }
+  if (built.kind === "missing") return null;
+  if (built.kind === "none") throw new NoFinancialsError(noFinancialsMessage(built.reason, submissions?.name ?? ref.name), built.reason);
+  const { rows, suppression } = built;
 
   await upsertCompany({
     cik: ref.cik,
