@@ -16,10 +16,6 @@ export default function GivePage() {
       <div className="give-head">
         <div className="label">The Dispatch Is Free</div>
         <h1>We don&rsquo;t charge for this.</h1>
-        <p>
-          Every memo, every feature — no paywall, no trial that quietly starts billing you. If
-          Dispatch has been useful to you, the best way to say thanks isn&rsquo;t a subscription.
-        </p>
       </div>
 
       <div className="give-body">
