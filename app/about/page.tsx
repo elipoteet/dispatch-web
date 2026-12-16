@@ -80,11 +80,16 @@ export default function AboutPage() {
           <p>
             Everything above reads as &ldquo;we,&rdquo; because that&rsquo;s how research usually
             reads, but The Dispatch is built and run by one person. I&rsquo;m Eli Poteet, a
-            finance student at the University of New Hampshire. I built this because I got tired
-            of juggling six tabs and a spreadsheet to get a straight answer on a company I already
-            cared about, and because the sites that did have the answer either sold me a verdict
-            or hid the numbers behind a subscription. I wanted one page that did the reading and
-            showed its work.
+            finance student at the University of New Hampshire.
+          </p>
+
+          <p>
+            I built this to learn more about companies and the financials behind them, and to
+            learn how to build a real product with AI. I had an idea: instead of juggling six
+            different websites and tabs, put everything in one place, easier to navigate and read,
+            and easier to form your own view of a company from. Finance is a passion of mine, so I
+            acted on it and built this. It&rsquo;s a side project, and I&rsquo;ve learned a lot
+            from it.
           </p>
 
           <p>
