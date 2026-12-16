@@ -39,16 +39,16 @@ export const metadata: Metadata = {
   },
 };
 
-// Sets data-theme before first paint so there's no light/dark flash —
-// mirrors the original file's localStorage-backed theme toggle.
+// Sets data-theme before first paint so there's no light/dark flash. A
+// visitor who has used the toggle gets their choice (localStorage); everyone
+// else starts in dark mode (since 16 December 2026; before, the OS setting).
 const THEME_INIT_SCRIPT = `
 (function() {
+  var theme = 'dark';
   try {
-    var saved = localStorage.getItem('dispatch_theme');
-    if (saved === 'light' || saved === 'dark') {
-      document.documentElement.setAttribute('data-theme', saved);
-    }
+    if (localStorage.getItem('dispatch_theme') === 'light') theme = 'light';
   } catch (e) {}
+  document.documentElement.setAttribute('data-theme', theme);
 })();
 `;
 
