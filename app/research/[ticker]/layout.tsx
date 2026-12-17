@@ -62,6 +62,7 @@ export default async function TickerLayout({
           range52={company.range52}
           range52Through={company.dailyCurrent ? null : company.dailyThrough}
           nextEarnings={company.filesReports ? company.nextEarnings : null}
+          filing={company.filesReports ? (company.financials?.latestFiling ?? null) : null}
         />
         <ResearchTabs tabs={tabs} />
         <RecordVisit symbol={company.symbol} name={company.name} tabs={recentTabs} />

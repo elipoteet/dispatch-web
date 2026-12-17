@@ -15,11 +15,11 @@ import {
   hasFilters,
   medianShort,
   medianText,
-  rangeFilter,
   resultColumns,
   sameFilters,
   sortPhrase,
   sortTarget,
+  updatedLine,
   stateName,
   viewQuery,
   withoutFilter,
@@ -31,11 +31,9 @@ import {
   type View,
 } from "@/lib/screener/filters";
 import { filtersAlone, loadMedians, loadOverview, loadResults, type ResultRow } from "@/lib/screener/query";
-import { matchingScreen, type StartingScreen } from "@/lib/screener/screens";
+import { isOutlier, matchingScreen, outlierLine, type Outlier, type StartingScreen } from "@/lib/screener/screens";
 import { ScreenerControls, type Chip, type SortChoice } from "@/components/screener/ScreenerControls";
 import { ScreenerLink } from "@/components/screener/ScreenerLink";
-
-const REVENUE = rangeFilter("revenue") as RangeFilter;
 
 // "Build your own" starts here: revenue of at least $100 million, so the
 // thousands of very small companies don't crowd the list (the addendum).
@@ -71,7 +69,11 @@ export async function ScreenerResults({ view, screen }: { view: View; screen: St
   const named = screen ?? (filtered ? matchingScreen(view.filters) : undefined);
   const title = named?.title ?? (filtered ? "Your screen" : "All companies");
   const columns = resultColumns(view);
-  const measures = columns.filter((f) => f.param !== "revenue");
+  // A phone shows revenue and the screen's first two measures of each row.
+  const phoneMeasures = new Set(columns.filter((f) => f.param !== "revenue").slice(0, 2).map((f) => f.param));
+  // Changes past the screen's threshold are flagged, with where they started.
+  const outlier = named?.outlier;
+  const flagged = results.ok && outlier ? results.rows.some((r) => isOutlier(outlier, r.values[outlier.param])) : false;
   const showState = view.filters.states.length > 0;
 
   // The toolbar's chips: each removes its own filter.
@@ -108,6 +110,7 @@ export async function ScreenerResults({ view, screen }: { view: View; screen: St
   if (!sortChoices.some((c) => c.href === sortHref)) sortChoices.unshift({ label: sortPhrase(view.sort, view.order).replace(/^Sorted by /, ""), href: sortHref });
 
   const updated = overview.ok ? dayLabel(overview.data.updated) : null;
+  const asOf = overview.ok ? updatedLine(overview.data.updated) : null;
   const about = overview.ok ? `About ${(Math.round(overview.data.total / 100) * 100).toLocaleString("en-US")}` : "About 4,600";
 
   return (
@@ -128,6 +131,7 @@ export async function ScreenerResults({ view, screen }: { view: View; screen: St
               {sortPhrase(view.sort, view.order)}.
             </p>
           )}
+          {asOf && <p className={`rf-scr-asof${asOf.stale ? " is-stale" : ""}`}>{asOf.text}</p>}
         </header>
 
         <ScreenerControls
@@ -160,8 +164,7 @@ export async function ScreenerResults({ view, screen }: { view: View; screen: St
           <NoMatches view={view} link={link} />
         ) : (
           <>
-            <ResultsTable rows={results.rows} columns={columns} showState={showState} view={view} link={link} />
-            <ResultsList rows={results.rows} measures={measures.slice(0, 2)} />
+            <ResultsTable rows={results.rows} columns={columns} phone={phoneMeasures} showState={showState} view={view} link={link} outlier={outlier} />
             <More shown={results.rows.length} total={results.total} view={view} link={link} />
           </>
         )}
@@ -169,6 +172,12 @@ export async function ScreenerResults({ view, screen }: { view: View; screen: St
         {/* Written as strings: a multi-line JSX text run holding an HTML
             entity loses its leading space in this build ("year.Each"). */}
         <aside className="rf-scr-notes" aria-label="About these figures">
+          {flagged && outlier && (
+            <p id="rf-scr-large">
+              <strong>‡ Large changes.</strong>
+              {` ${outlier.note}`}
+            </p>
+          )}
           <p>
             <strong>Latest fiscal year.</strong>
             {" Each company’s figures come from its latest full fiscal year, as reported in its annual report. Fiscal years end in different months, so the last column gives each company’s year end."}
@@ -226,7 +235,35 @@ function Company({ r }: { r: ResultRow }) {
   );
 }
 
-function ResultsTable({ rows, columns, showState, view, link }: { rows: ResultRow[]; columns: RangeFilter[]; showState: boolean; view: View; link: Linker }) {
+// One table for every screen size, so each company is in the page once. On a
+// phone, CSS turns each row into two lines: name, ticker and revenue, then
+// the screen's first two measures, labelled (data-label). Until 17 December
+// 2026 a phone got a second, separate list, hidden on wider screens: a page
+// read without its styles (a search engine, a reader view) listed every
+// company twice, and an outside review saw Shift4 Payments twice at the top
+// of "Buying back shares".
+function cellClass(f: RangeFilter, r: ResultRow, phone: ReadonlySet<string>): string | undefined {
+  const names = [r.values[f.param] == null ? "rf-scr-na" : "", f.param === "revenue" ? "rf-scr-c-rev" : phone.has(f.param) ? "rf-scr-c-m" : ""].filter(Boolean);
+  return names.length ? names.join(" ") : undefined;
+}
+
+function ResultsTable({
+  rows,
+  columns,
+  phone,
+  showState,
+  view,
+  link,
+  outlier,
+}: {
+  rows: ResultRow[];
+  columns: RangeFilter[];
+  phone: ReadonlySet<string>;
+  showState: boolean;
+  view: View;
+  link: Linker;
+  outlier?: Outlier;
+}) {
   return (
     <div className="rf-table-scroll rf-scr-tablebox" tabIndex={0} role="region" aria-label="Results">
       <table className="rf-table rf-scr-table">
@@ -248,8 +285,8 @@ function ResultsTable({ rows, columns, showState, view, link }: { rows: ResultRo
                 <Company r={r} />
               </th>
               {columns.map((f) => (
-                <td key={f.param} className={r.values[f.param] == null ? "rf-scr-na" : undefined}>
-                  <Figure f={f} r={r} />
+                <td key={f.param} className={cellClass(f, r, phone)} data-label={f.label}>
+                  <Figure f={f} r={r} outlier={outlier} />
                 </td>
               ))}
               <td className={`rf-scr-left${r.sector ? "" : " rf-scr-na"}`}>{r.sector ?? "n/a"}</td>
@@ -267,9 +304,13 @@ function ResultsTable({ rows, columns, showState, view, link }: { rows: ResultRo
 // pretax income plus interest expense (explained in the notes below).
 const FROM_PRETAX = "Worked out from pretax income plus interest expense: the company files no operating income line.";
 
-function Figure({ f, r }: { f: RangeFilter; r: ResultRow }) {
+// A double dagger, and the start and end beneath, where the figure is past
+// the screen's threshold for a large change (screens.ts, outliers).
+function Figure({ f, r, outlier }: { f: RangeFilter; r: ResultRow; outlier?: Outlier }) {
   const value = r.values[f.param];
   const marked = f.param === "roic" && r.roicFromPretax && value != null;
+  const large = outlier != null && outlier.param === f.param && isOutlier(outlier, value);
+  const line = large ? outlierLine(outlier, r) : null;
   return (
     <>
       {formatFigure(f, value)}
@@ -278,34 +319,13 @@ function Figure({ f, r }: { f: RangeFilter; r: ResultRow }) {
           †<span className="visually-hidden"> {FROM_PRETAX}</span>
         </sup>
       )}
+      {large && (
+        <a href="#rf-scr-large" className="rf-scr-mark rf-scr-large" title={outlier.note}>
+          ‡<span className="visually-hidden"> A large change: see the note below the table.</span>
+        </a>
+      )}
+      {line && <span className="rf-scr-from">{line}</span>}
     </>
-  );
-}
-
-// A phone's two-line rows: name, ticker and revenue, then the two figures
-// that match the screen, its own measure first.
-function ResultsList({ rows, measures }: { rows: ResultRow[]; measures: RangeFilter[] }) {
-  return (
-    <ol className="rf-scr-list" aria-label="Results">
-      {rows.map((r) => (
-        <li key={r.cik} className="rf-scr-item">
-          <span className="rf-scr-item-top">
-            <Company r={r} />
-            <span className={`rf-scr-item-rev${r.values.revenue == null ? " rf-scr-na" : ""}`}>{formatFigure(REVENUE, r.values.revenue)}</span>
-          </span>
-          <span className="rf-scr-item-sub">
-            {measures.map((f) => (
-              <span key={f.param}>
-                <span className="rf-scr-item-lbl">{f.label}</span>{" "}
-                <span className={r.values[f.param] == null ? "rf-scr-na" : "rf-scr-item-val"}>
-                  <Figure f={f} r={r} />
-                </span>
-              </span>
-            ))}
-          </span>
-        </li>
-      ))}
-    </ol>
   );
 }
 

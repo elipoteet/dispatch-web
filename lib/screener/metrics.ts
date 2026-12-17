@@ -50,6 +50,13 @@ export const MORE_METRICS = [
   "growth_plus_fcf_margin",
   "cash_conversion",
   "net_debt_to_fcf",
+  // The starting figures behind the changes above (17 December 2026), so a
+  // screen can ask for a big enough base and the page can show where a
+  // surprising change started: revenue the year before, and revenue and
+  // operating margin three fiscal years earlier.
+  "revenue_prior",
+  "revenue_3y_back",
+  "operating_margin_3y_back",
 ] as const;
 
 export type MetricKey = (typeof MAIN_METRICS)[number] | (typeof MORE_METRICS)[number];
@@ -73,6 +80,7 @@ export type NaReason = "not-applicable" | "missing" | "base" | "split" | "histor
 const INPUTS: Partial<Record<MetricKey, { latest?: DurationItem[]; prior?: DurationItem[] }>> = {
   revenue: { latest: ["revenue"] },
   revenue_growth_1y: { latest: ["revenue"], prior: ["revenue"] },
+  revenue_prior: { prior: ["revenue"] },
   gross_margin: { latest: ["revenue"] },
   operating_margin: { latest: ["revenue"] },
   net_margin: { latest: ["revenue", "net_income"] },
@@ -203,6 +211,22 @@ export function sameShareBasis(now: Picked | undefined, before: Picked | undefin
   if (now.accn === before.accn) return true;
   const r = now.val / before.val;
   return r <= MAX_ORDINARY_CHANGE && 1 / r <= MAX_ORDINARY_CHANGE;
+}
+
+// A falling share count has to be the company's own (17 December 2026).
+// Shift4 Payments tags 1.7 million and then 1.3 million diluted shares for
+// 2024 and 2025, another class's count: its cover page shows 81 million.
+// That "fall of 20%" topped "Buying back shares". So a fall counts only
+// when the diluted count is within a factor of four of the cover's, at the
+// scale the company files in (McDonald's files 716.4, in millions). Rises
+// aren't checked: when shares are being issued fast, the cover, dated weeks
+// after the year, runs well ahead of the year's average. No cover, no check.
+export const COVER_FACTOR = 4;
+
+export function countIsTheCompanys(diluted: number | null, cover: number | null | undefined): boolean {
+  if (diluted == null || cover == null || diluted <= 0 || cover <= 0) return true;
+  const r = cover / diluted;
+  return [1, 1e3, 1e6].some((k) => r / k <= COVER_FACTOR && r / k >= 1 / COVER_FACTOR);
 }
 
 // —— Net cash, both sides (7 November 2026) ——
@@ -443,6 +467,7 @@ export function computeMetrics(company: Assembled, kind: FilerKind, context: Met
   // a deal paid in shares can double a count.
   const sc = results.share_change_1y.value;
   if (sc != null && sc <= -0.5) results.share_change_1y = na("split");
+  else if (sc != null && sc < 0 && !countIsTheCompanys(v(L.shares_diluted), company.latest.coverShares)) results.share_change_1y = na("inconsistent");
 
   // —— Profitability ——
   const netIncome = v(L.net_income);
@@ -555,11 +580,19 @@ export function computeMetrics(company: Assembled, kind: FilerKind, context: Met
   if (results.roic.value == null) roicBasis = null;
 
   // —— Operating margin, now against three fiscal years earlier, in points ——
+  // The two figures of that year often come from different 10-Ks (the
+  // frames keep each tag's last-filed figure, and only some 10-Ks tag
+  // operating income), and they agree: 119 such companies on 17 December
+  // 2026, PPG and SLB among them. So that alone doesn't make it n/a.
   const back = company.threeYearsBack;
+  results.revenue_prior = company.prior ? (v(P.revenue) == null ? na("missing") : ok(v(P.revenue)!)) : na("history");
+  results.revenue_3y_back = !back ? na("history") : back.revenue ? ok(back.revenue.val) : na("missing");
   if (!back) {
+    results.operating_margin_3y_back = na("history");
     results.operating_margin_change_3y = na("history");
   } else {
     const then = overRevenue(v(back.operating_income), v(back.revenue));
+    results.operating_margin_3y_back = then;
     const now = results.operating_margin;
     if (now.value == null) results.operating_margin_change_3y = na(now.na ?? "missing");
     else if (then.value == null) results.operating_margin_change_3y = na(then.na ?? "missing");

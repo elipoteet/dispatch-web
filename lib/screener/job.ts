@@ -37,8 +37,12 @@ import { cashAndInvestments, computeMetrics, METRICS } from "@/lib/screener/metr
 import { sectorFor } from "@/lib/screener/sectorCorrections";
 import { EXCHANGES, tickerByCik, withPredecessors } from "@/lib/screener/tickers";
 import {
+  DEFAULT_FIX_TAG,
+  FIXED_ITEMS,
   FIX_RULE,
   applyAnnualReportFix,
+  dropUntrusted,
+  untrustedFiling,
   isCommodityOrCryptoFund,
   medians,
   needsAnnualReportFix,
@@ -96,6 +100,7 @@ export type JobSummary = {
   profiles: { fetched: number; failed: number; missingAfter: number };
   netIncome: FixCounts;
   revenue: FixCounts;
+  operatingIncome: FixCounts;
   statements: FixCounts;
   interest: FixCounts;
   seconds: number;
@@ -173,6 +178,7 @@ export async function runScreenerJob(options: JobOptions): Promise<JobSummary> {
     profiles: { fetched: 0, failed: 0, missingAfter: 0 },
     netIncome: { needed: 0, reused: 0, fetched: 0, pending: 0 },
     revenue: { needed: 0, reused: 0, fetched: 0, pending: 0 },
+    operatingIncome: { needed: 0, reused: 0, fetched: 0, pending: 0 },
     statements: { needed: 0, reused: 0, fetched: 0, pending: 0 },
     interest: { needed: 0, reused: 0, fetched: 0, pending: 0 },
     seconds: 0,
@@ -269,20 +275,20 @@ export async function runScreenerJob(options: JobOptions): Promise<JobSummary> {
     }
     if (!dryRun) await writeAll(db, "screener_filers", fresh, "cik");
 
-    // —— 4. Revenue and net income from the 10-K ——
+    // —— 4. Revenue, net income and operating income from the 10-K ——
     const previous = new Map<string, Partial<Record<FixedItem, StoredFix>>>();
     const previousReads = new Map<string, StatementRead>();
     const previousInterest = new Map<string, InterestFix>();
-    type StoredSources = { net_income_10k?: StoredFix; revenue_10k?: StoredFix; cash_from_statement?: StatementRead; interest_10k?: InterestFix };
+    type StoredSources = { net_income_10k?: StoredFix; revenue_10k?: StoredFix; operating_income_10k?: StoredFix; cash_from_statement?: StatementRead; interest_10k?: InterestFix };
     for (const r of await readAll<{ cik: string; sources: StoredSources }>(db, "screener_metrics", "cik,sources")) {
-      previous.set(r.cik, { net_income: r.sources?.net_income_10k, revenue: r.sources?.revenue_10k });
+      previous.set(r.cik, { net_income: r.sources?.net_income_10k, revenue: r.sources?.revenue_10k, operating_income: r.sources?.operating_income_10k });
       if (r.sources?.cash_from_statement) previousReads.set(r.cik, r.sources.cash_from_statement);
       if (r.sources?.interest_10k) previousInterest.set(r.cik, r.sources.interest_10k);
     }
-    const fixes: Record<FixedItem, Map<string, Fixes>> = { net_income: new Map(), revenue: new Map() };
+    const fixes: Record<FixedItem, Map<string, Fixes>> = { net_income: new Map(), revenue: new Map(), operating_income: new Map() };
     const fixDeadline = budgetMs - 35_000;
-    for (const item of ["revenue", "net_income"] as const) {
-      const counts = item === "revenue" ? summary.revenue : summary.netIncome;
+    for (const item of FIXED_ITEMS) {
+      const counts = item === "revenue" ? summary.revenue : item === "net_income" ? summary.netIncome : summary.operatingIncome;
       for (const u of universe) {
         const cik = padCik(u.company.cik);
         if (!profiles.has(cik)) continue;
@@ -305,7 +311,7 @@ export async function runScreenerJob(options: JobOptions): Promise<JobSummary> {
           counts.pending++;
           continue;
         }
-        const tag = a.latest.values[item]?.tag ?? (item === "revenue" ? "Revenues" : "NetIncomeLoss");
+        const tag = a.latest.values[item]?.tag ?? DEFAULT_FIX_TAG[item];
         try {
           const concept = await fetchCompanyConcept(cik, tag);
           const facts = concept ? Object.values(concept.units).flat() : [];
@@ -393,10 +399,15 @@ export async function runScreenerJob(options: JobOptions): Promise<JobSummary> {
       }
       const revenueFix = fixes.revenue.get(cik) ?? {};
       const incomeFix = fixes.net_income.get(cik) ?? {};
+      const operatingFix = fixes.operating_income.get(cik) ?? {};
       let company = applyAnnualReportFix(u.company, "revenue", u.company.latest.values.revenue?.tag ?? "Revenues", revenueFix.latest, revenueFix.prior);
       company = applyAnnualReportFix(company, "net_income", u.company.latest.values.net_income?.tag ?? "NetIncomeLoss", incomeFix.latest, incomeFix.prior);
+      company = applyAnnualReportFix(company, "operating_income", u.company.latest.values.operating_income?.tag ?? "OperatingIncomeLoss", operatingFix.latest, operatingFix.prior);
       const interestFix = interestFixes.get(cik);
       company = applyInterestFix(company, interestFix);
+      const untrusted = untrustedFiling(u.company.latest, { revenue: revenueFix.latest, net_income: incomeFix.latest, operating_income: operatingFix.latest });
+      const untrustedPrior = untrustedFiling(u.company.prior, { revenue: revenueFix.prior, net_income: incomeFix.prior, operating_income: operatingFix.prior });
+      company = dropUntrusted(company, untrusted, untrustedPrior);
       const kind = filerKindFromSic(profile.sic);
       const money = customerMoney(cik, company, profile.sic);
       const read = reads.get(cik);
@@ -415,6 +426,8 @@ export async function runScreenerJob(options: JobOptions): Promise<JobSummary> {
           metrics: computeMetrics(company, kind, context),
           fixes: incomeFix,
           revenueFixes: revenueFix,
+          operatingIncomeFixes: operatingFix,
+          untrusted: [...untrusted, ...untrustedPrior],
           customerMoney: money,
           statement: read,
           interestFix,
@@ -475,6 +488,7 @@ export async function runScreenerJob(options: JobOptions): Promise<JobSummary> {
           "frames files that failed": summary.frames.failed,
           "net income from the 10-K still to fetch": summary.netIncome.pending,
           "revenue from the 10-K still to fetch": summary.revenue.pending,
+          "operating income from the 10-K still to fetch": summary.operatingIncome.pending,
           "balance sheet pages still to read": summary.statements.pending,
           "interest expense from the 10-K still to fetch": summary.interest.pending,
           published: summary.companies.published,

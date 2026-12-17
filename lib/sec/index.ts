@@ -43,6 +43,9 @@ export type CompanyFinancials = {
   // Overview's description is generated from and every source line links to.
   exchange: string | null;
   latestAnnual: FilingRef | null;
+  // The newest 10-K or 10-Q, which the figures run through: the page dates
+  // the figures by it, apart from the price (17 December 2026).
+  latestFiling: FilingRef | null;
 };
 
 // —— Refreshing companies already stored when the normaliser changes ——
@@ -67,8 +70,11 @@ export type CompanyFinancials = {
 // income or operating cash flow tags disagree by a units factor is settled
 // from the filing's own arithmetic, or left blank (lib/sec/units.ts; Tigo
 // Energy's 2025 revenue, 5 November 2026). 11: two more total-debt tags
-// (concepts.ts, total_debt; GM's debt, phase eleven Stage B).
-export const NORMALIZER_VERSION = 11;
+// (concepts.ts, total_debt; GM's debt, phase eleven Stage B). 12: an oil and
+// gas producer's capex is its drilling and development, and "other" equipment
+// is used only where nothing fuller is filed (concepts.ts, capex and
+// PARTIAL_TAGS; Permian Resources, 17 December 2026).
+export const NORMALIZER_VERSION = 12;
 
 export function accessionStamp(accession: string): string {
   return `${accession}#n${NORMALIZER_VERSION}`;
@@ -221,6 +227,7 @@ export async function getCompanyFinancials(symbolRaw: string, options: Financial
     filerKind,
     exchange,
     latestAnnual,
+    latestFiling: newest,
   };
 
   if (options.crawler) {
@@ -256,6 +263,7 @@ export async function getCompanyFinancials(symbolRaw: string, options: Financial
         source: "store",
         exchange,
         latestAnnual,
+        latestFiling: newest,
       };
     }
   }
@@ -282,6 +290,7 @@ export async function getCompanyFinancials(symbolRaw: string, options: Financial
         source: "store",
         exchange,
         latestAnnual,
+        latestFiling: newest,
       };
     }
     throw err;
@@ -316,6 +325,7 @@ export async function getCompanyFinancials(symbolRaw: string, options: Financial
     source: "sec",
     exchange,
     latestAnnual,
+    latestFiling: newest,
   };
 }
 

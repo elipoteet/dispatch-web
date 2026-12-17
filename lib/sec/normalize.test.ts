@@ -16,6 +16,7 @@ import aaplFixture from "@/lib/sec/__fixtures__/aapl-facts.json";
 import jpmFixture from "@/lib/sec/__fixtures__/jpm-facts.json";
 import culpFixture from "@/lib/sec/__fixtures__/culp-facts.json";
 import cvxCashFixture from "@/lib/sec/__fixtures__/cvx-cash-facts.json";
+import prCapexFixture from "@/lib/sec/__fixtures__/pr-capex-facts.json";
 
 type Fixture = CompanyFacts & { meta: { sic: string; name: string; fiscalYearEnd: string } };
 
@@ -406,6 +407,20 @@ describe("Chevron — cash where its own tag is missing", () => {
     // Apple keeps some restricted cash without tagging it, so its total isn't cash.
     const apple = normalizeCompanyFacts(aapl).rows.filter((r) => r.lineItem === "cash_and_equivalents");
     expect(apple.some((r) => r.sourceTag.includes(" - "))).toBe(false);
+  });
+});
+
+// Permian Resources files its drilling and development under its own tag,
+// and a small "other" equipment line beside it (17 December 2026). The
+// fixture is its companyfacts trimmed to those, the property purchases tag
+// and operating cash flow, from 2022 on.
+describe("Permian Resources — an oil and gas producer's capex", () => {
+  const { rows } = normalizeCompanyFacts(prCapexFixture as unknown as CompanyFacts);
+  it("is its drilling and development, not its other equipment or property purchases", () => {
+    const capex = pick(rows, "capex", 2025)!;
+    expect(capex.sourceTag).toBe("PaymentsToExploreAndDevelopOilAndGasProperties");
+    expect(billions(capex.value)).toBe(2.0);
+    expect(billions(pick(rows, "free_cash_flow", 2025)!.value)).toBe(1.6);
   });
 });
 

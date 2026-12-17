@@ -11,6 +11,8 @@
 //   cache         /screener and The Compounder come from Vercel's cache
 //   screener-job  the nightly screener job ran in the last 26 hours and published
 //   alerts-job    the alerts job ran in the last 26 hours
+//   prices        a research page's daily closes and price are recent (Apple's,
+//                 read as a person would see it)
 //   counts        each starting screen's company count is in its normal range
 //   supabase      the database answers
 //   twelve-data   today's Twelve Data credits are under 70% of 800
@@ -41,24 +43,28 @@ export const CPU_LIMIT_HOURS = 4;
 // service key isn't used, and is listed in case it's ever set.
 const SECRETS = ["SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "VERCEL_TOKEN", "TWELVE_DATA_API_KEY", "GITHUB_TOKEN"];
 
-// Company counts per starting screen on 21 November 2026 (/screener). A count
-// moves a little every night as filings arrive; one that halves or doubles,
-// or a screen that disappears, means something broke.
+// Company counts per starting screen, from a dry run of the job on 17
+// December 2026 with that day's data-quality rules (fix/data-quality: a
+// $100 million starting base for the growth and margin screens, no negative
+// starting margin for "Margins widening"). A count moves a little every
+// night as filings arrive; one that halves or doubles, or a screen that
+// disappears, means something broke. Until the first nightly run after
+// migration 0033, the four screens with a starting base show no companies.
 export const BASELINES = {
-  "the-compounder": 29,
-  "high-return-on-capital": 97,
+  "the-compounder": 31,
+  "high-return-on-capital": 100,
   "revenue-up-ten-years-in-a-row": 128,
   "strong-free-cash-flow": 117,
-  "fast-growth-already-profitable": 141,
-  "rule-of-40": 115,
-  "margins-widening": 125,
-  "fast-growth-still-losing-money": 125,
-  "buying-back-shares": 89,
-  "dividends-covered-by-cash-flow": 131,
+  "fast-growth-already-profitable": 143,
+  "rule-of-40": 118,
+  "margins-widening": 44,
+  "fast-growth-still-losing-money": 93,
+  "buying-back-shares": 88,
+  "dividends-covered-by-cash-flow": 135,
   "more-cash-than-debt": 144,
-  "profits-without-the-cash": 79,
-  "issuing-shares-fast": 130,
-  "based-in-new-england": 178,
+  "profits-without-the-cash": 80,
+  "issuing-shares-fast": 127,
+  "based-in-new-england": 179,
 };
 export const UNIVERSE = { min: 4000, max: 5500 };
 
@@ -150,6 +156,39 @@ export function judgeAlertsJob(lastCheckedAt, watchedTickers, now = new Date()) 
     );
   }
   return ok(K, N, `Last checked watched tickers ${when(lastCheckedAt)}.`);
+}
+
+// —— Prices on a research page (17 December 2026) ——
+// An outside review found Apple's and Costco's pages showing prices from 18
+// November on 16 December: the account had been paused, Vercel brought back
+// the old deployment, and nothing here looked at a page's prices. The chart
+// says "Daily closes through Dec 16, 2026", plus "Newer prices couldn't be
+// loaded" when they're the last ones stored; the header says "Price at 4:00
+// pm ET, Dec 16", plus "no newer price available" when it's days old
+// (components/company/CompanyHeader.tsx, PriceChart.tsx). Four days covers a
+// weekend and a holiday.
+export const PRICE_STALE_DAYS = 4;
+const MONTHS = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
+
+export function judgePrices(html, now = new Date()) {
+  const K = "prices";
+  const N = "Prices";
+  const todo =
+    "Open the page in a browser. Daily closes come from Twelve Data and the header's price from Finnhub: check the Twelve Data line above, Vercel's function logs for [fallback] lines, and that the newest deployment is the one serving the site.";
+  const text = String(html)
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&#x27;|&#39;|&rsquo;|’/g, "'")
+    .replace(/\s+/g, " ");
+  const through = text.match(/Daily closes through ([A-Z][a-z]{2}) (\d{1,2}), (\d{4})/);
+  if (!through) return action(K, N, 'The page shows no "Daily closes through" line, so its chart has no prices.', todo);
+  const day = new Date(Date.UTC(Number(through[3]), MONTHS[through[1]], Number(through[2]), 21));
+  const days = (now.getTime() - day.getTime()) / 86_400_000;
+  const label = `${through[1]} ${through[2]}, ${through[3]}`;
+  if (/Newer prices couldn't be loaded/.test(text) || days > PRICE_STALE_DAYS) {
+    return action(K, N, `The chart's daily closes end ${label}, ${Math.floor(days)} days ago.`, todo);
+  }
+  if (/no newer price available/.test(text)) return action(K, N, "The header's price is days old.", todo);
+  return ok(K, N, `Daily closes through ${label}.`);
 }
 
 // The starting screens' counts and the universe from the cached /screener page.
@@ -316,6 +355,24 @@ async function checkSite() {
   return action("site", "Live site", `${SITE} didn't answer with a page ${tries} times (${detail}).`, "Check the Vercel dashboard and vercel-status.com.");
 }
 
+// As a person's browser asks: a crawler gets the page without prices. One
+// page a day, about one Twelve Data credit.
+async function checkPrices() {
+  const path = "/research/aapl";
+  const N = "Prices";
+  try {
+    const res = await guarded(SITE + path, {
+      redirect: "follow",
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", "Accept-Language": "en-US,en;q=0.9" },
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (res.status !== 200) return action("prices", N, `${path} answered HTTP ${res.status}.`, "See the live site line above.");
+    return judgePrices(await res.text());
+  } catch (err) {
+    return action("prices", N, `${path} didn't answer (${err instanceof Error ? err.name : "error"}).`, "See the live site line above.");
+  }
+}
+
 async function checkCache() {
   const misses = [];
   const seen = [];
@@ -463,7 +520,7 @@ async function fileIssues(results, now) {
 
 async function main() {
   const now = new Date();
-  const checks = [checkSite, checkCache, checkScreenerJob, checkAlertsJob, checkCounts, checkSupabase, checkTwelveData, checkVercelCpu];
+  const checks = [checkSite, checkCache, checkScreenerJob, checkAlertsJob, checkPrices, checkCounts, checkSupabase, checkTwelveData, checkVercelCpu];
   const results = [];
   for (const check of checks) {
     try {

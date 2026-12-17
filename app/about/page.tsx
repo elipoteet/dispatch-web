@@ -49,6 +49,9 @@ export default function AboutPage() {
             answers, such as whether a business is strong, whether its growth pays off, and where
             its cash goes. The opening page also includes one screen I chose myself, The
             Compounder; like every other screen it is a set of filters, not a recommendation.
+            The growth and margin screens leave out companies starting from under $100 million
+            of revenue, and a change big enough to come from a one-off, such as sales more than
+            doubling in a year, is shown with the figure it started from.
             Every result opens that company&rsquo;s file. It screens on the business, not the
             share price, so it has no P/E or market value filters. Each company&rsquo;s Valuation
             tab covers what the price assumes.

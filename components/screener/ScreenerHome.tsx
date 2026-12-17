@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { dayLabel } from "@/lib/screener/filters";
+import { updatedLine } from "@/lib/screener/filters";
 import { loadOverview } from "@/lib/screener/query";
 import { FAVORITE_SCREEN, GROUPED_SCREENS, SCREEN_GROUPS, type ScreenGroup, type StartingScreen } from "@/lib/screener/screens";
 import { BUILD_YOUR_OWN_HREF } from "@/components/screener/ScreenerResults";
@@ -39,7 +39,7 @@ export async function ScreenerHome() {
   const overview = await loadOverview();
   const counts = overview.ok ? overview.data.counts : null;
   const about = overview.ok ? `about ${(Math.round(overview.data.total / 100) * 100).toLocaleString("en-US")}` : "about 4,600";
-  const updated = overview.ok ? dayLabel(overview.data.updated) : null;
+  const updated = overview.ok ? updatedLine(overview.data.updated) : null;
   const favCount = counts?.[FAVORITE_SCREEN.slug];
 
   return (
@@ -51,6 +51,7 @@ export async function ScreenerHome() {
           <p className="rf-page-lede">
             {`Filter ${about} U.S.-listed companies by the figures in their SEC filings: growth, margins, returns, cash flow, debt and dividends. It finds companies to read about, not which ones to own.`}
           </p>
+          {updated && <p className={`rf-scr-asof${updated.stale ? " is-stale" : ""}`}>{updated.text}</p>}
         </header>
 
         {!overview.ok && (
@@ -150,7 +151,6 @@ export async function ScreenerHome() {
               </span>
             </li>
           </ol>
-          {updated && <p className="rf-scr-updated">Figures last updated {updated}.</p>}
         </section>
       </div>
     </section>

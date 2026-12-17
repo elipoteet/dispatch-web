@@ -29,11 +29,28 @@ export type ResultRow = {
   // Return on invested capital worked out from pretax income plus interest
   // expense, the company filing no operating income line (metrics.ts).
   roicFromPretax: boolean;
+  // Where a flagged change started (screens.ts, outliers): net income, and
+  // the diluted share counts of the two years compared.
+  netIncome: number | null;
+  sharesNow: number | null;
+  sharesPrior: number | null;
 };
 
 export type Results = { ok: true; rows: ResultRow[]; total: number } | Failure;
 
-const SELECT = ["cik", "ticker", "name", "sector", "state", "period_end", "roic_basis:sources->>roic_basis", ...RANGE_FILTERS.map((f) => f.column)].join(",");
+const SELECT = [
+  "cik",
+  "ticker",
+  "name",
+  "sector",
+  "state",
+  "period_end",
+  "net_income",
+  "roic_basis:sources->>roic_basis",
+  "shares_now:sources->>shares_diluted_count",
+  "shares_prior:sources->prior->shares_diluted->>2",
+  ...RANGE_FILTERS.map((f) => f.column),
+].join(",");
 
 // The two queries below: matching rows, and a bare count. Each condition is
 // applied with its own method, so the query keeps its type.
@@ -76,7 +93,18 @@ function toRow(raw: Record<string, unknown>): ResultRow {
     periodEnd: String(raw.period_end ?? ""),
     values,
     roicFromPretax: raw.roic_basis === "pretax income plus interest expense",
+    netIncome: num(raw.net_income),
+    sharesNow: num(raw.shares_now),
+    sharesPrior: num(raw.shares_prior),
   };
+}
+
+// One row per company. The table's key is the company's SEC number (CIK),
+// so a company can't be stored twice; this keeps that true on the page if
+// that ever changes, first row wins (it's the one the sort put first).
+export function onePerCompany<T extends { cik: string }>(rows: T[]): T[] {
+  const seen = new Set<string>();
+  return rows.filter((r) => (seen.has(r.cik) ? false : (seen.add(r.cik), true)));
 }
 
 function sortColumn(sort: string): string {
@@ -117,7 +145,7 @@ export async function loadResults(view: View): Promise<Results> {
     if (error) return failure("results", error);
     // Nothing matches: a tight screen, or a table the job hasn't filled yet.
     if (!total && (await count(NO_FILTERS)) === 0) return { ok: false, reason: "not-built" };
-    return { ok: true, total: total ?? 0, rows: ((data ?? []) as unknown as Record<string, unknown>[]).map(toRow) };
+    return { ok: true, total: total ?? 0, rows: onePerCompany(((data ?? []) as unknown as Record<string, unknown>[]).map(toRow)) };
   } catch (e) {
     return failure("results", e);
   }

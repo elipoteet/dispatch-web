@@ -24,7 +24,17 @@ import { sectorFor } from "@/lib/screener/sectorCorrections";
 // 2025; the frames hold that, its 10-K says $570.7 million. The tell is the
 // same: revenue from a different filing than the year's operating cash flow
 // (or net income).
-export type FixedItem = "net_income" | "revenue";
+//
+// And operating income (17 December 2026). Essential Utilities' 2025 frame
+// holds $1.88 billion from a later filing; its 10-K says $921 million, and
+// its operating margin showed 75.9% instead of 37.2%, at the top of
+// "Margins widening". Same tell, same fix.
+export type FixedItem = "net_income" | "revenue" | "operating_income";
+
+export const FIXED_ITEMS: readonly FixedItem[] = ["revenue", "net_income", "operating_income"];
+
+// The tag asked for when the frames have no figure at all for the item.
+export const DEFAULT_FIX_TAG: Record<FixedItem, string> = { revenue: "Revenues", net_income: "NetIncomeLoss", operating_income: "OperatingIncomeLoss" };
 
 // The filing the rest of the year's figures came from: its 10-K, normally.
 function homeFiling(year: CompanyYear, item: FixedItem): string | null {
@@ -37,9 +47,66 @@ export function needsAnnualReportFix(year: CompanyYear | null, item: FixedItem =
   // The 10-K's own figure is the one in the wrong units: nothing to fetch.
   if (year.dollarsInOtherUnits) return false;
   const value = year.values[item];
-  if (!value) return year.inconsistent.includes(item);
+  // A missing operating income line is usually not filed at all (Chevron,
+  // ExxonMobil): nothing to fetch.
+  if (!value) return item !== "operating_income" && year.inconsistent.includes(item);
   const home = homeFiling(year, item);
-  return home != null && value.accn !== home;
+  if (home != null && value.accn !== home) return true;
+  // Net income and operating income are checked against revenue's filing
+  // too: where another filing supplied the cash flow as well, it agrees with
+  // itself. Essential Utilities, 2025: an 8-K under its name carried American
+  // Water's financials (merger, March 2026), and the frames hold that 8-K's
+  // net income, cash flow and operating income for Essential. Revenue,
+  // tagged differently there, still came from Essential's 10-K. (Revenue
+  // isn't checked against net income, which a proxy often restates: 1,784
+  // companies.)
+  const revenue = year.values.revenue;
+  return item !== "revenue" && revenue != null && value.accn !== revenue.accn;
+}
+
+// —— A filing that isn't the company's annual report ——
+// When the 10-K's own figure for a year differs by more than a tenth from
+// the one the frames took from another filing, that filing doesn't describe
+// this company's year (Essential Utilities' 8-K: $1.11 billion of net income
+// against its 10-K's $616 million). Its other figures for the year can't be
+// checked one by one, so none of them is used: each is n/a, "inconsistent".
+// A proxy's small restatement (Tesla's 2025 net income, 1.6% off) leaves the
+// filing trusted, and the proxy supplies nothing else.
+export const FIX_DISAGREES = 0.1;
+
+export function untrustedFiling(raw: CompanyYear | null, fixes: Partial<Record<FixedItem, AnnualFix | undefined>>): string[] {
+  if (!raw) return [];
+  const out = new Set<string>();
+  for (const item of FIXED_ITEMS) {
+    const fix = fixes[item];
+    const framed = raw.values[item];
+    if (!fix || fix.val == null || fix.accn == null || !framed || fix.end !== raw.periodEnd) continue;
+    if (framed.accn !== fix.frames || framed.accn === fix.accn) continue;
+    const gap = Math.abs(framed.val - fix.val) / Math.max(Math.abs(fix.val), 1);
+    if (gap > FIX_DISAGREES) out.add(framed.accn);
+  }
+  return [...out];
+}
+
+// Every figure of the year still taken from an untrusted filing, after the
+// 10-K's own figures have replaced what they could, is dropped and marked
+// inconsistent. On the latest year, the balance sheet's too.
+export function dropUntrusted(a: Assembled, latestBad: string[], priorBad: string[]): Assembled {
+  if (latestBad.length === 0 && priorBad.length === 0) return a;
+  const clean = (year: CompanyYear, bad: Set<string>): CompanyYear => {
+    if (bad.size === 0) return year;
+    const values: CompanyYear["values"] = {};
+    const inconsistent = new Set(year.inconsistent);
+    for (const [item, p] of Object.entries(year.values) as [keyof CompanyYear["values"], Picked | undefined][]) {
+      if (p && bad.has(p.accn)) inconsistent.add(item);
+      else if (p) values[item] = p;
+    }
+    return { ...year, values, inconsistent: [...inconsistent] };
+  };
+  const lb = new Set(latestBad);
+  const balance: Assembled["balance"] = {};
+  for (const [item, p] of Object.entries(a.balance) as [keyof Assembled["balance"], Picked | undefined][]) if (p && !lb.has(p.accn)) balance[item] = p;
+  return { ...a, latest: clean(a.latest, lb), prior: a.prior ? clean(a.prior, new Set(priorBad)) : null, balance };
 }
 
 // The 10-K's figure for one year, and the frames filing it replaced, so the
@@ -240,6 +307,9 @@ export type ScreenerRowInput = {
   metrics: ScreenerMetrics;
   fixes: { latest?: AnnualFix; prior?: AnnualFix };
   revenueFixes?: { latest?: AnnualFix; prior?: AnnualFix };
+  operatingIncomeFixes?: { latest?: AnnualFix; prior?: AnnualFix };
+  // Filings whose figures were dropped (untrustedFiling).
+  untrusted?: string[];
   customerMoney?: CustomerMoney;
   statement?: StatementRead;
   interestFix?: InterestFix;
@@ -256,6 +326,9 @@ export function screenerRow(input: ScreenerRowInput): Record<string, unknown> {
   if (input.fixes.latest || input.fixes.prior) sources.net_income_10k = { latest: input.fixes.latest ?? null, prior: input.fixes.prior ?? null };
   const rf = input.revenueFixes;
   if (rf && (rf.latest || rf.prior)) sources.revenue_10k = { latest: rf.latest ?? null, prior: rf.prior ?? null };
+  const of = input.operatingIncomeFixes;
+  if (of && (of.latest || of.prior)) sources.operating_income_10k = { latest: of.latest ?? null, prior: of.prior ?? null };
+  if (input.untrusted?.length) sources.untrusted_filings = input.untrusted;
   // How net cash and ROIC were put together, for tracing a figure.
   const w = m.workings;
   if (w.cash || w.debt) sources.net_cash = { cash: w.cash, debt: w.debt };
@@ -265,6 +338,13 @@ export function screenerRow(input: ScreenerRowInput): Record<string, unknown> {
   if (input.statement) sources.cash_from_statement = input.statement;
   if (input.interestFix) sources.interest_10k = input.interestFix;
   if (a.latest.dollarsInOtherUnits) sources.dollars_in_other_units = a.latest.dollarsInOtherUnits;
+  // Where each change started, with the filing behind it, so the page can
+  // show a surprising change's start and end (17 December 2026).
+  const start = (p: Picked | null | undefined) => (p ? [p.tag, p.accn, p.val] : null);
+  if (a.prior) sources.prior = { end: a.prior.periodEnd, revenue: start(a.prior.values.revenue), shares_diluted: start(a.prior.values.shares_diluted) };
+  const back = a.threeYearsBack;
+  if (back) sources.three_years_back = { end: back.periodEnd, revenue: start(back.revenue), operating_income: start(back.operating_income) };
+  if (a.latest.values.shares_diluted) sources.shares_diluted_count = a.latest.values.shares_diluted.val;
   const row: Record<string, unknown> = {
     cik,
     ticker: input.ticker,

@@ -2,7 +2,7 @@
 // rules on real companies, from saved SEC frames, are in screener.test.ts.
 
 import { describe, expect, it } from "vitest";
-import { cashAndInvestments, computeMetrics, grossMarginIsPartial, sameShareBasis, taxRate, totalDebt, withStatementDebt, METRICS, type MetricContext } from "@/lib/screener/metrics";
+import { cashAndInvestments, computeMetrics, countIsTheCompanys, grossMarginIsPartial, sameShareBasis, taxRate, totalDebt, withStatementDebt, METRICS, type MetricContext } from "@/lib/screener/metrics";
 import { sectorFromSic } from "@/lib/screener/sectors";
 import type { Assembled, BalanceItem, DurationItem, Picked } from "@/lib/screener/assemble";
 
@@ -505,6 +505,22 @@ describe("share count change", () => {
     // A deal paid in shares can double the count.
     expect(run({ latest: { shares_diluted: 250 }, prior: { shares_diluted: 100 } }).values.share_change_1y).toBeCloseTo(1.5);
   });
+
+  it("counts a fall only when the diluted count is the company's own, against its cover page (Shift4 Payments)", () => {
+    expect(countIsTheCompanys(1_333_686, 79_328_924)).toBe(false);
+    expect(countIsTheCompanys(716.4, 714_000_000)).toBe(true); // McDonald's, in millions
+    expect(countIsTheCompanys(90e6, 100e6)).toBe(true);
+    expect(countIsTheCompanys(90e6, null)).toBe(true);
+    const withCover = (cover: number, latest: number) => {
+      const a = build({ latest: { shares_diluted: latest }, prior: { shares_diluted: 100 } });
+      return computeMetrics({ ...a, latest: { ...a.latest, coverShares: cover } }, "operating");
+    };
+    // Shares in the hand-built years are plain counts: 80 against a cover of 6,000.
+    expect(withCover(6000, 80).na.share_change_1y).toBe("inconsistent");
+    expect(withCover(82, 80).values.share_change_1y).toBeCloseTo(-0.2);
+    // A rise isn't checked: fast issuance runs the cover ahead of the average.
+    expect(withCover(6000, 250).values.share_change_1y).toBeCloseTo(1.5);
+  });
 });
 
 describe("operating margin change, growth plus free cash flow, cash conversion", () => {
@@ -515,6 +531,19 @@ describe("operating margin change, growth plus free cash flow, cash conversion",
     expect(run({ threeYearsBack: { revenue: 600, operating_income: null } }).na.operating_margin_change_3y).toBe("missing");
     expect(run({ threeYearsBack: { revenue: 0, operating_income: 10 } }).na.operating_margin_change_3y).toBe("base");
     expect(run({ latest: { operating_income: MISSING } }).na.operating_margin_change_3y).toBe("missing");
+  });
+
+  it("keeps where each change started: revenue a year and three years earlier, and that year's margin", () => {
+    const m = run();
+    expect(m.values.revenue_prior).toBe(800 * M);
+    expect(m.values.revenue_3y_back).toBe(600 * M);
+    expect(m.values.operating_margin_3y_back).toBeCloseTo(0.15);
+    expect(run({ prior: null }).na.revenue_prior).toBe("history");
+    expect(run({ threeYearsBack: null }).na.revenue_3y_back).toBe("history");
+    expect(run({ threeYearsBack: null }).na.operating_margin_3y_back).toBe("history");
+    expect(run({ threeYearsBack: { revenue: 600, operating_income: null } }).na.operating_margin_3y_back).toBe("missing");
+    // Bakkt's 2022: an operating loss of 36 times its revenue (an impairment).
+    expect(run({ threeYearsBack: { revenue: 54.6, operating_income: -1960 } }).values.operating_margin_3y_back).toBeLessThan(-35);
   });
 
   it("adds 1-year revenue growth and free cash flow margin, n/a if either is", () => {

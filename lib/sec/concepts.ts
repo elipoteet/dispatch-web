@@ -99,6 +99,16 @@ export const CONCEPT_TAGS: Record<TaggedLineItem, readonly string[]> = {
     // twenty-company check, which reported seven straight years with no capex.
     "PaymentsToAcquireOtherProductiveAssets",
     "PaymentsForCapitalImprovements",
+    // An oil and gas producer's capital spending is drilling and developing
+    // its wells, and it files that under its own tag (17 December 2026).
+    // Before these two were listed, Permian Resources' capex was its $14M of
+    // "other" equipment, not its $2.0B of development, and its free cash
+    // flow margin came out at 71% instead of about 32%; EOG and Northern Oil
+    // and Gas were the same, and Diamondback, APA and Range had no capex at
+    // all. Buying producing properties (PaymentsToAcquireOilAndGasProperty)
+    // is an acquisition, so it isn't capex, as elsewhere.
+    "PaymentsToExploreAndDevelopOilAndGasProperties",
+    "PaymentsToAcquireOilAndGasPropertyAndEquipment",
     "PaymentsToAcquireOtherPropertyPlantAndEquipment",
   ],
   // Cash spent repurchasing the company's own shares, from the cash-flow
@@ -145,6 +155,21 @@ export const CONCEPT_TAGS: Record<TaggedLineItem, readonly string[]> = {
   // which a 10-K doesn't report (see NON_ADDITIVE_ITEMS for why).
   eps_diluted: ["EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted"],
 };
+
+// Tags that hold only part of a line item. They're used only where nothing
+// fuller is filed: ranked after every other tag the company uses, whatever
+// their years of coverage, by the normaliser (normalize.ts, rankTags) and the
+// screener (assemble.ts, rankedTags) alike. "Other" property and equipment is
+// a whole company's capex at some firms, but at an oil and gas producer it's
+// the office and field equipment beside the wells (Permian Resources: $14M of
+// it, against $2.0B of development, in 2025).
+export const PARTIAL_TAGS: Partial<Record<TaggedLineItem, ReadonlySet<string>>> = {
+  capex: new Set(["PaymentsToAcquireOtherPropertyPlantAndEquipment"]),
+};
+
+export function isPartialTag(item: string, tag: string): boolean {
+  return PARTIAL_TAGS[item as TaggedLineItem]?.has(tag) ?? false;
+}
 
 // Shares are filed in the "shares" unit, earnings per share in "USD/shares",
 // everything else in USD.

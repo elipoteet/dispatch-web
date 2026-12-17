@@ -10,6 +10,7 @@ import {
   INSTANT_ITEMS,
   NON_ADDITIVE_ITEMS,
   filerKindFromSic,
+  isPartialTag,
   suppressedItems,
   unitFor,
   type FilerKind,
@@ -244,9 +245,10 @@ function rankTags(
       const annualEnds = new Set(
         rows.filter((f) => f.form === "10-K" && isAnnualSpan(spanDays(f))).map((f) => f.end),
       );
-      return { tag, index, coverage: annualEnds.size };
+      return { tag, index, coverage: annualEnds.size, partial: isPartialTag(item, tag) ? 1 : 0 };
     })
-    .sort((a, b) => b.coverage - a.coverage || a.index - b.index)
+    // A tag that holds only part of the item goes last (concepts.ts, PARTIAL_TAGS).
+    .sort((a, b) => a.partial - b.partial || b.coverage - a.coverage || a.index - b.index)
     .map((t) => t.tag);
 }
 

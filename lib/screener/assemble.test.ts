@@ -67,6 +67,18 @@ describe("rankedTags", () => {
     ]);
     expect(rankedTags(c, "cash_and_equivalents")[0]).toBe("CashAndCashEquivalentsAtCarryingValue");
   });
+
+  it("puts a tag that holds only part of capex last, whatever its coverage (Permian Resources, 17 December 2026)", () => {
+    // "Other" equipment covers more years than the drilling and development
+    // line, but it's $14M against $2.0B: development wins.
+    const c = company([
+      ["PaymentsToAcquireOtherPropertyPlantAndEquipment", [year(2022, 9e6), year(2023, 11e6), year(2024, 12e6), year(2025, 14e6)]],
+      ["PaymentsToExploreAndDevelopOilAndGasProperties", [year(2024, 1.8e9), year(2025, 1.966e9)]],
+    ]);
+    expect(rankedTags(c, "capex")).toEqual(["PaymentsToExploreAndDevelopOilAndGasProperties", "PaymentsToAcquireOtherPropertyPlantAndEquipment"]);
+    // Alone, it's still the company's capex.
+    expect(rankedTags(company([["PaymentsToAcquireOtherPropertyPlantAndEquipment", [year(2025, 14e6)]]]), "capex")).toEqual(["PaymentsToAcquireOtherPropertyPlantAndEquipment"]);
+  });
 });
 
 describe("assembleCompany", () => {

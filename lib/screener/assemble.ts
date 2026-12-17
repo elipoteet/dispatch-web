@@ -19,7 +19,7 @@
 // retailer; only the filer knows. So the screener states the period itself
 // ("year ended 25 January 2026").
 
-import { CONCEPT_TAGS, SCREENER_CONCEPT_TAGS } from "@/lib/sec/concepts";
+import { CONCEPT_TAGS, SCREENER_CONCEPT_TAGS, isPartialTag } from "@/lib/sec/concepts";
 import { SCREENER_INPUTS, reportCutoff, type FrameResponse, type FrameValue, type InputItem } from "@/lib/sec/frames";
 import type { SecFact } from "@/lib/sec/normalize";
 import { settleCashFlow, settleNetIncome, settleRevenue, type Settled } from "@/lib/sec/units";
@@ -92,9 +92,11 @@ export function rankedTags(company: CompanyFrames, item: InputItem): string[] {
   const spec = SPEC.get(item);
   if (!spec) return [];
   return spec.tags
-    .map((tag, index) => ({ tag, index, coverage: new Set(valuesFor(company, tag, spec.kind).map((v) => v.end)).size }))
+    .map((tag, index) => ({ tag, index, coverage: new Set(valuesFor(company, tag, spec.kind).map((v) => v.end)).size, partial: isPartialTag(item, tag) ? 1 : 0 }))
     .filter((t) => t.coverage > 0)
-    .sort((a, b) => (spec.kind === "duration" ? b.coverage - a.coverage : 0) || a.index - b.index)
+    // A tag that holds only part of the item goes last, as in the normaliser
+    // (concepts.ts, PARTIAL_TAGS).
+    .sort((a, b) => a.partial - b.partial || (spec.kind === "duration" ? b.coverage - a.coverage : 0) || a.index - b.index)
     .map((t) => t.tag);
 }
 
@@ -362,6 +364,10 @@ export type CompanyYear = {
   // settleNetIncome): revenue and net income are then n/a, and so is
   // anything else in dollars from it.
   dollarsInOtherUnits?: string;
+  // The share count on the cover of the year's annual report, or the next
+  // cover after it (coverShares), for checking the diluted count is the
+  // company's own (metrics.ts, share_change_1y).
+  coverShares?: number | null;
 };
 
 export type Assembled = {
@@ -415,10 +421,10 @@ function yearValues(company: CompanyFrames, end: string, ranked: Map<DurationIte
         delete values.revenue;
         if (!inconsistent.includes("revenue")) inconsistent.push("revenue");
       }
-      return { periodStart, periodEnd: end, values, inconsistent, dollarsInOtherUnits: filing };
+      return { periodStart, periodEnd: end, values, inconsistent, dollarsInOtherUnits: filing, coverShares: coverShares(company, end) };
     }
   }
-  return { periodStart, periodEnd: end, values, inconsistent };
+  return { periodStart, periodEnd: end, values, inconsistent, coverShares: coverShares(company, end) };
 }
 
 export function assembleCompany(company: CompanyFrames, today: string): AssembleResult {

@@ -3,6 +3,8 @@ import {
   FIX_RULE,
   applyAnnualReportFix,
   applyNetIncomeFix,
+  dropUntrusted,
+  untrustedFiling,
   isCommodityOrCryptoFund,
   medians,
   needsAnnualReportFix,
@@ -118,7 +120,9 @@ const JAKKS = year({
 describe("revenue from the 10-K", () => {
   it("is needed when revenue came from another filing than cash flow, or was left n/a", () => {
     expect(needsAnnualReportFix(JAKKS, "revenue")).toBe(true);
-    expect(needsAnnualReportFix(JAKKS, "net_income")).toBe(false);
+    // Net income is also checked against revenue's filing (17 December
+    // 2026), so JAKKS's costs one more look at its 10-K, which agrees.
+    expect(needsAnnualReportFix(JAKKS, "net_income")).toBe(true);
     expect(needsAnnualReportFix(year({ net_income: p(1, "K") }, ["revenue"]), "revenue")).toBe(true);
     // No cash flow: net income's filing is home.
     expect(needsAnnualReportFix(year({ revenue: p(1, "K"), net_income: p(1, "K") }), "revenue")).toBe(false);
@@ -352,5 +356,103 @@ describe("the row's sector and sources", () => {
     const sources = row.sources as Record<string, unknown>;
     expect(sources.customer_money).toBe("FundsHeldForClients: 30% of total assets");
     expect(sources.cash_from_statement).toEqual(read);
+  });
+});
+
+// Essential Utilities, 2025, as the frames give it (17 December 2026): an
+// 8-K filed under its name in March 2026 carried American Water's
+// financials, and the frames took that 8-K's net income, operating income,
+// cash flow and debt for Essential. Revenue, tagged differently there, came
+// from Essential's 10-K.
+describe("a filing that isn't the company's annual report", () => {
+  const ESSENTIAL = year({
+    revenue: p(2_474_615_000, "10K-2026", "Revenues"),
+    operating_income: p(1_879_000_000, "8K-2026", "OperatingIncomeLoss"),
+    net_income: p(1_111_000_000, "8K-2026", "NetIncomeLoss"),
+    operating_cash_flow: p(2_059_000_000, "8K-2026"),
+    capex: p(3_000_000_000, "8K-2026"),
+    buybacks: p(5_000_000, "10K-2026"),
+  });
+  const fix = (val: number): AnnualFix => ({ frames: "8K-2026", end: "2025-12-31", val, accn: "10K-2026", rule: FIX_RULE });
+  const company: Assembled = {
+    cik: 78128,
+    name: "Essential Utilities, Inc.",
+    latest: ESSENTIAL,
+    prior: null,
+    balance: { total_debt: p(14e9, "8K-2026", "DebtAndCapitalLeaseObligations"), total_assets: p(20e9, "10Q-2026", "Assets") },
+    revenueHistory: [ESSENTIAL.values.revenue!],
+    revenueHistoryInconsistent: [],
+    threeYearsBack: null,
+  };
+
+  it("is caught by checking net income and operating income against revenue's filing", () => {
+    // Cash flow came from the same 8-K, so it can't tell.
+    expect(needsAnnualReportFix(ESSENTIAL, "net_income")).toBe(true);
+    expect(needsAnnualReportFix(ESSENTIAL, "operating_income")).toBe(true);
+    expect(needsAnnualReportFix(ESSENTIAL, "revenue")).toBe(true);
+    // An operating income line that isn't filed isn't fetched.
+    expect(needsAnnualReportFix(year({ revenue: p(1, "K"), operating_cash_flow: p(1, "K") }, ["operating_income"]), "operating_income")).toBe(false);
+  });
+
+  it("is untrusted when the 10-K's own figure differs by more than a tenth", () => {
+    expect(untrustedFiling(ESSENTIAL, { net_income: fix(616_369_000), operating_income: fix(920_951_000) })).toEqual(["8K-2026"]);
+    // A proxy's small restatement (Tesla, 1.6%) leaves its filing trusted.
+    const tesla: AnnualFix = { frames: "DEF14A-2026", end: "2025-12-31", val: 3_794_000_000, accn: "10K-2026", rule: FIX_RULE };
+    expect(untrustedFiling(TESLA, { net_income: tesla })).toEqual([]);
+    // No 10-K figure found: nothing to compare.
+    expect(untrustedFiling(ESSENTIAL, { net_income: { ...fix(0), val: null } })).toEqual([]);
+  });
+
+  it("keeps the 10-K's figures and drops every other one from that filing, balance sheet included", () => {
+    let fixed = applyAnnualReportFix(company, "net_income", "NetIncomeLoss", fix(616_369_000));
+    fixed = applyAnnualReportFix(fixed, "operating_income", "OperatingIncomeLoss", fix(920_951_000));
+    const clean = dropUntrusted(fixed, ["8K-2026"], []);
+    expect(clean.latest.values.net_income?.val).toBe(616_369_000);
+    expect(clean.latest.values.operating_income?.val).toBe(920_951_000);
+    expect(clean.latest.values.revenue?.val).toBe(2_474_615_000);
+    expect(clean.latest.values.buybacks?.val).toBe(5_000_000);
+    expect(clean.latest.values.operating_cash_flow).toBeUndefined();
+    expect(clean.latest.values.capex).toBeUndefined();
+    expect(clean.latest.inconsistent).toEqual(expect.arrayContaining(["operating_cash_flow", "capex"]));
+    expect(clean.balance.total_debt).toBeUndefined();
+    expect(clean.balance.total_assets?.val).toBe(20e9);
+    const m = computeMetrics(clean, "operating");
+    expect(m.values.operating_margin).toBeCloseTo(0.3722, 4);
+    expect(m.values.fcf_margin).toBeNull();
+    expect(m.na.fcf_margin).toBe("inconsistent");
+    expect(m.values.net_cash).toBeNull();
+    // Nothing untrusted: unchanged.
+    expect(dropUntrusted(company, [], [])).toBe(company);
+  });
+});
+
+describe("where each change started, in the row's sources", () => {
+  it("keeps the prior year's revenue and share count, and the year three back", () => {
+    const latest = year({ revenue: p(6_842e6, "K", "Revenues"), shares_diluted: p(612e6, "K", "W"), operating_cash_flow: p(1, "K") });
+    const prior = year({ revenue: p(56.9e6, "K", "Revenues", "2024-12-31"), shares_diluted: p(203.8e6, "K", "W", "2024-12-31") }, [], "2024-12-31");
+    const company: Assembled = {
+      cik: 1236275,
+      name: "QXO, Inc.",
+      latest,
+      prior,
+      balance: {},
+      revenueHistory: [latest.values.revenue!, prior.values.revenue!],
+      revenueHistoryInconsistent: [],
+      threeYearsBack: { periodEnd: "2022-12-31", revenue: p(50e6, "K22", "Revenues", "2022-12-31"), operating_income: p(2e6, "K22", "OperatingIncomeLoss", "2022-12-31") },
+    };
+    const profile = profileRow(
+      { cik: "0001236275", name: "QXO, INC.", sic: "5031", sicDescription: "", state: "CT", fiscalYearEnd: "1231", entityType: "operating", tickers: ["QXO"], exchanges: ["NYSE"] },
+      "2026-11-05T00:00:00Z",
+    );
+    const metrics = computeMetrics(company, "operating");
+    const row = screenerRow({ company, ticker: "QXO", exchange: "NYSE", profile, kind: "operating", metrics, fixes: {}, updatedAt: "2026-12-17T09:00:00Z", untrusted: ["X"] });
+    const s = row.sources as Record<string, unknown>;
+    expect(s.prior).toEqual({ end: "2024-12-31", revenue: ["Revenues", "K", 56.9e6], shares_diluted: ["W", "K", 203.8e6] });
+    expect(s.three_years_back).toEqual({ end: "2022-12-31", revenue: ["Revenues", "K22", 50e6], operating_income: ["OperatingIncomeLoss", "K22", 2e6] });
+    expect(s.shares_diluted_count).toBe(612e6);
+    expect(s.untrusted_filings).toEqual(["X"]);
+    expect(row.revenue_prior).toBe(56.9e6);
+    expect(row.revenue_3y_back).toBe(50e6);
+    expect(row.operating_margin_3y_back).toBeCloseTo(0.04);
   });
 });

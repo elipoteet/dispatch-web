@@ -158,6 +158,8 @@
   color: var(--ink-2);
 }
 .rf-price-row { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+/* When the price is from, and what the figures are from: two dates, apart. */
+.rf-head-asof { display: flex; flex-direction: column; gap: 2px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.45; color: var(--muted); }
 .rf-price { font-size: 40px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums lining-nums; }
 /* The day's change: tinted, and with an arrow, so a rise or fall never
    relies on colour alone. */
@@ -886,13 +888,16 @@ a.rf-search-item, a.rf-search-item:hover { color: var(--navy); text-decoration: 
 .rf-scr-mark { margin-left: 2px; font-size: 0.75em; color: var(--muted); cursor: help; }
 .rf-scr-year { font-family: 'IBM Plex Mono', monospace; font-size: 13px; color: var(--muted); }
 
-/* A phone's rows. */
-.rf-scr-list { display: none; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--navy); }
-.rf-scr-item { display: flex; flex-direction: column; gap: 4px; padding: 12px 0; border-bottom: 1px solid var(--rule); }
-.rf-scr-item-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-.rf-scr-item-rev { flex: none; font-weight: 600; font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
-.rf-scr-item-sub { display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: 14px; color: var(--ink-2); font-variant-numeric: tabular-nums lining-nums; }
-.rf-scr-item-lbl { font-family: 'IBM Plex Mono', monospace; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+/* When the screener's figures were last published; called out when the
+   nightly job is more than a day and a half behind (filters.ts, updatedLine). */
+.rf-scr-asof { margin: 0; font-size: 13.5px; color: var(--muted); }
+.rf-scr-asof.is-stale { padding: 8px 12px; border-left: 3px solid var(--gold); background: var(--gold-wash); color: var(--ink-2); }
+
+/* A change past the screen's threshold: a double dagger linking to the note,
+   and where it started and ended, under the figure. */
+.rf a.rf-scr-large { text-decoration: none; }
+.rf a.rf-scr-large:hover { color: var(--gold-ink); }
+.rf-scr-from { display: block; margin-top: 2px; font-size: 12.5px; font-weight: 400; color: var(--muted); white-space: nowrap; }
 
 .rf-scr-more { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: -8px 0 0; font-size: 14.5px; }
 .rf-scr-empty { display: flex; flex-direction: column; gap: 12px; padding: 28px 32px; border: 1px solid var(--rule); background: var(--surface); }
@@ -955,9 +960,24 @@ a.rf-search-item, a.rf-search-item:hover { color: var(--navy); text-decoration: 
   .rf-scr-search input { font-size: 16px; }
   .rf-scr-picks { grid-template-columns: 1fr; }
   .rf-scr-panel-foot .rf-btn { width: 100%; }
-  /* The table gives way to two-line rows. */
-  .rf-scr-tablebox { display: none; }
-  .rf-scr-list { display: block; }
+  /* The table becomes two-line rows: name, ticker and revenue, then the
+     screen's first two measures, each with its label. One table, so a
+     company is in the page once (ScreenerResults.tsx, ResultsTable). */
+  .rf-scr-tablebox { overflow: visible; border: 0; background: none; }
+  .rf .rf-scr-table, .rf-scr-table tbody { display: block; width: 100%; min-width: 0; }
+  .rf-scr-table thead { display: none; }
+  .rf-scr-table tbody { border-top: 1px solid var(--navy); }
+  .rf-scr-table tbody tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 18px; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+  .rf-scr-table tbody tr::after { content: ""; order: 2; flex-basis: 100%; height: 0; }
+  .rf-scr-table tbody th, .rf-scr-table tbody td { padding: 0; border: 0; background: none; box-shadow: none; }
+  .rf-scr-table tbody tr:hover th, .rf-scr-table tbody tr:hover td { background: none; }
+  .rf-scr-table tbody th { position: static; flex: 1 1 0; min-width: 0; max-width: none; order: 0; }
+  .rf-scr-table tbody td { display: none; }
+  .rf-scr-table tbody td.rf-scr-c-rev { display: block; order: 1; flex: none; font-weight: 600; }
+  .rf-scr-table tbody td.rf-scr-c-m { display: block; order: 3; text-align: left; font-size: 14px; color: var(--ink-2); }
+  .rf-scr-table tbody td.rf-scr-c-m.rf-scr-na { color: var(--muted); }
+  .rf-scr-table tbody td.rf-scr-c-m::before { content: attr(data-label) " "; font-family: 'IBM Plex Mono', monospace; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  .rf-scr-table tbody td.rf-scr-c-m .rf-scr-from { display: inline; margin-left: 6px; }
   .rf-scr-more { margin-top: 0; }
   .rf-scr-more .rf-btn { width: 100%; }
   .rf-scr-empty { padding: 18px 16px; }

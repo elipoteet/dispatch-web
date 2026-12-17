@@ -84,6 +84,12 @@ export const RANGE_FILTERS: readonly RangeFilter[] = [
   { param: "growth5y", column: "revenue_growth_5y", label: "Revenue growth, 5-year average", definition: "Average yearly sales growth over the last five fiscal years.", short: "Yearly sales growth, averaged over five years", noun: "5-year revenue growth", phrase: "average revenue growth over five years", unit: "percent", signed: true, group: "Size and growth" },
   { param: "growth10y", column: "revenue_growth_10y", label: "Revenue growth, 10-year average", definition: "Average yearly sales growth over the last ten fiscal years.", short: "Yearly sales growth, averaged over ten years", noun: "10-year revenue growth", phrase: "average revenue growth over ten years", unit: "percent", signed: true, group: "Size and growth" },
   { param: "years", column: "revenue_growth_years", label: "Years in a row of revenue growth", definition: "Fiscal years in a row that sales grew, counting back from the latest, up to ten.", short: "Straight years of rising sales, up to ten", noun: "years in a row of revenue growth", phrase: "revenue growth", unit: "count", signed: false, group: "Size and growth" },
+  // Where the changes start (17 December 2026). The growth and margin screens
+  // ask for a starting base of $100 million, so a company growing from a
+  // small start doesn't top them with a figure that describes the start.
+  { param: "revprior", column: "revenue_prior", label: "Revenue a year earlier", definition: "Sales in the fiscal year before the latest: where 1-year revenue growth starts.", short: "Sales the year before, where growth starts", noun: "revenue a year earlier", phrase: "revenue a year earlier", unit: "money", signed: false, group: "Size and growth" },
+  { param: "rev3y", column: "revenue_3y_back", label: "Revenue three years earlier", definition: "Sales three fiscal years before the latest: where the three-year changes start.", short: "Sales three years before", noun: "revenue three years earlier", phrase: "revenue three years earlier", unit: "money", signed: false, group: "Size and growth" },
+  { param: "margin3y", column: "operating_margin_3y_back", label: "Operating margin three years earlier", definition: "Operating margin three fiscal years before the latest: where the three-year margin change starts. Below zero means an operating loss.", short: "Where the margin change starts", noun: "operating margin three years earlier", phrase: "an operating margin three years earlier", unit: "percent", signed: false, group: "Margins and returns" },
 ];
 
 const BY_PARAM = new Map(RANGE_FILTERS.map((f) => [f.param, f]));
@@ -714,6 +720,23 @@ export function yearEnded(periodEnd: string | null | undefined): string {
 
 // "2026-11-06T09:01:12Z" → "6 November 2026", in U.S. Eastern time, where
 // the SEC is.
+// When the figures were last published, said where it's seen (17 December
+// 2026). The nightly job didn't run from 24 November to 16 December while
+// the hosting account was paused, and the page said so only in its notes. A
+// run more than a day and a half old is called out: the job may have
+// stopped, and filings since then aren't in yet. The pages are cached for
+// six hours, so the line can lag by that much.
+export const STALE_AFTER_HOURS = 36;
+
+export function updatedLine(iso: string | null | undefined, now: Date = new Date()): { text: string; stale: boolean } | null {
+  const day = dayLabel(iso);
+  if (!day || !iso) return null;
+  const stale = now.getTime() - new Date(iso).getTime() > STALE_AFTER_HOURS * 3_600_000;
+  return stale
+    ? { text: `Figures last updated ${day}. The nightly update hasn’t run since, so filings from after that date aren’t included yet.`, stale }
+    : { text: `Figures from SEC filings, last updated ${day}.`, stale };
+}
+
 export function dayLabel(iso: string | null | undefined): string | null {
   if (!iso) return null;
   const d = new Date(iso);

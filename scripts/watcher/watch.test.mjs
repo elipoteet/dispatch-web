@@ -9,6 +9,7 @@ import {
   judgeAlertsJob,
   judgeCounts,
   judgeCpu,
+  judgePrices,
   judgeScreenerJob,
   judgeTwelveData,
   parseScreener,
@@ -78,6 +79,23 @@ describe("the alerts job", () => {
     expect(judgeAlertsJob("2026-11-19T21:58:00Z", 3, NOW).state).toBe("action");
     expect(judgeAlertsJob(null, 3, NOW).state).toBe("action");
     expect(judgeAlertsJob(null, 0, NOW).state).toBe("skipped");
+  });
+});
+
+describe("prices on a research page", () => {
+  const at = new Date("2026-12-17T12:17:00Z");
+  const chart = (through, extra = "") => `<p class="rf-chart-src">Daily closes through ${through}${extra}</p><li>Price at 4:00 pm ET, Dec 16, from Finnhub</li>`;
+  it("is fine when the daily closes are recent", () => {
+    expect(judgePrices(chart("Dec 16, 2026"), at).state).toBe("ok");
+    // Friday's closes on a Monday morning.
+    expect(judgePrices(chart("Dec 11, 2026"), new Date("2026-12-14T12:17:00Z")).state).toBe("ok");
+  });
+  it("needs action when they're old, said to be the last stored, or missing", () => {
+    // What the outside review saw on 16 December.
+    expect(judgePrices(chart("Nov 18, 2026"), at)).toMatchObject({ state: "action", detail: expect.stringContaining("Nov 18, 2026, 28 days ago") });
+    expect(judgePrices(chart("Dec 16, 2026", ". Newer prices couldn&#x27;t be loaded"), at).state).toBe("action");
+    expect(judgePrices("<p>No price data for this range.</p>", at).state).toBe("action");
+    expect(judgePrices(`${chart("Dec 16, 2026")}<li>Price at 4:00 pm ET, Nov 18: no newer price available</li>`, at).state).toBe("action");
   });
 });
 

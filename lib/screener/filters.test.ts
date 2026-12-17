@@ -58,8 +58,8 @@ describe("the filter list", () => {
 
   it("places every filter in one of the six picker groups, as Eli set them (16 November 2026)", () => {
     const by = (g: string) => RANGE_FILTERS.filter((x) => x.group === g).map((x) => x.param);
-    expect(by("Size and growth")).toEqual(["revenue", "growth1y", "growth3y", "nigrowth", "epsgrowth", "growth5y", "growth10y", "years"]);
-    expect(by("Margins and returns")).toEqual(["gross", "operating", "net", "fcf", "roic", "roe", "roa", "marginchange", "rule40", "cashconv"]);
+    expect(by("Size and growth")).toEqual(["revenue", "growth1y", "growth3y", "nigrowth", "epsgrowth", "growth5y", "growth10y", "years", "revprior", "rev3y"]);
+    expect(by("Margins and returns")).toEqual(["gross", "operating", "net", "fcf", "roic", "roe", "roa", "marginchange", "rule40", "cashconv", "margin3y"]);
     expect(by("Spending")).toEqual(["rnd", "capex", "sga"]);
     expect(by("Balance sheet")).toEqual(["netcash", "de", "current", "ndfcf", "coverage"]);
     expect(by("Shareholder returns")).toEqual(["shares", "divfcf", "buyfcf"]);
@@ -323,7 +323,7 @@ describe("words", () => {
 
   it("says a card's filters the way a person would", () => {
     const losing = startingScreen("fast-growth-still-losing-money")!.filters;
-    expect(filterLines(losing, { plain: true }).map((l) => l.text)).toEqual(["Revenue: at least $100M", "Revenue growth, 1 year: 30% or more", "A net loss"]);
+    expect(filterLines(losing, { plain: true }).map((l) => l.text)).toEqual(["Revenue: at least $100M", "Revenue growth, 1 year: 30% or more", "A net loss", "Revenue a year earlier: at least $100M"]);
     const cash = startingScreen("more-cash-than-debt")!.filters;
     expect(filterLines(cash, { plain: true }).map((l) => l.text)).toEqual(["Revenue: at least $1B", "Positive free cash flow", "More cash than debt"]);
   });

@@ -3,6 +3,25 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   async redirects() {
     return [
+      // Dispatch Social, retired 30 October 2026, still answers at
+      // try.dispatchresearch.com from its own Vercel project (checked 17
+      // December 2026), and search engines keep its pages. Once that domain
+      // is moved onto this project, every address on it lands on the same
+      // path here, and the social-only paths below send it on to a page that
+      // exists. Static redirects: they run in Vercel's routing, not a function.
+      {
+        source: "/:path*",
+        has: [{ type: "host", value: "try.dispatchresearch.com" }],
+        destination: "https://www.dispatchresearch.com/:path*",
+        permanent: true,
+      },
+      ...["/login", "/signup", "/onboarding", "/feed", "/spaces", "/s/:path*", "/p/:path*", "/u/:path*", "/j/:path*"].map((source) => ({
+        source,
+        destination: "/",
+        permanent: true,
+      })),
+      { source: "/disclaimer", destination: "/about", permanent: true },
+      { source: "/guidelines", destination: "/about", permanent: true },
       // /pricing was renamed to /give when the paid Subscriber tier was
       // removed — permanent redirect so old bookmarks/backlinks still resolve.
       { source: "/pricing", destination: "/give", permanent: true },
