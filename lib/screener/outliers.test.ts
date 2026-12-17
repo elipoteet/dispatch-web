@@ -17,6 +17,23 @@ describe("a starting base for the growth and margin screens", () => {
     expect(margins).toContainEqual({ op: "gte", column: "revenue_3y_back", value: STARTING_BASE });
     // From a loss, a change in points measures the loss (Teladoc, Bakkt).
     expect(margins).toContainEqual({ op: "gte", column: "operating_margin_3y_back", value: 0 });
+    // Ten years back too (QXO, from $27.6 million).
+    expect(conditions(startingScreen("revenue-up-ten-years-in-a-row")!.filters)).toContainEqual({ op: "gte", column: "revenue_10y_back", value: STARTING_BASE });
+  });
+});
+
+describe("Eli's review, 17 December 2026", () => {
+  it("asks a covered dividend to be a tenth of free cash flow or more", () => {
+    // A token dividend is covered by definition (Lumen's 0.3%, NVIDIA's 1%).
+    expect(conditions(startingScreen("dividends-covered-by-cash-flow")!.filters)).toContainEqual({ op: "gte", column: "dividends_to_fcf", value: 0.1 });
+  });
+
+  it("leaves financials and real estate out of Profits without the cash", () => {
+    const sectors = startingScreen("profits-without-the-cash")!.filters.sectors;
+    expect(sectors).not.toContain("Financials");
+    expect(sectors).not.toContain("Real estate");
+    expect(sectors).toContain("Industrials");
+    expect(sectors).toContain("Other");
   });
 });
 

@@ -45,6 +45,10 @@ export const SECTOR_CORRECTIONS: ReadonlyMap<string, SectorCorrection> = new Map
   ["0000313616", { ticker: "DHR", sector: "Health care" }], // Danaher; SIC 3823 gave Technology
   // —— Financials ——
   ["0002099039", { ticker: "WSE", sector: "Financials" }], // Wise Group; SIC 7389 gave Industrials
+  // Katapult, named by Eli on 17 December 2026: lease-to-own and consumer
+  // finance for non-prime shoppers. Fidelity and Simply Wall St class it as
+  // consumer finance, Yahoo as software.
+  ["0001785424", { ticker: "KPLT", sector: "Financials" }], // Katapult; SIC 7359 gave Industrials
   ["0001403161", { ticker: "V", sector: "Financials" }], // Visa; SIC 7389 gave Industrials
   ["0001633917", { ticker: "PYPL", sector: "Financials" }], // PayPal; SIC 7389 gave Industrials
   ["0001141391", { ticker: "MA", sector: "Financials" }], // Mastercard; SIC 7389 gave Industrials

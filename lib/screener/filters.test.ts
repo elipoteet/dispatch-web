@@ -7,6 +7,7 @@ import {
   PICKER_ENTRIES,
   PICKER_GROUPS,
   RANGE_FILTERS,
+  SECTOR_OPTIONS,
   activeKeys,
   boundLabel,
   boxText,
@@ -15,6 +16,7 @@ import {
   dayLabel,
   describeScreen,
   dividendShort,
+  sectorChipText,
   filterLines,
   filtersFromPanel,
   formatFigure,
@@ -58,7 +60,7 @@ describe("the filter list", () => {
 
   it("places every filter in one of the six picker groups, as Eli set them (16 November 2026)", () => {
     const by = (g: string) => RANGE_FILTERS.filter((x) => x.group === g).map((x) => x.param);
-    expect(by("Size and growth")).toEqual(["revenue", "growth1y", "growth3y", "nigrowth", "epsgrowth", "growth5y", "growth10y", "years", "revprior", "rev3y"]);
+    expect(by("Size and growth")).toEqual(["revenue", "growth1y", "growth3y", "nigrowth", "epsgrowth", "growth5y", "growth10y", "years", "revprior", "rev3y", "rev10y"]);
     expect(by("Margins and returns")).toEqual(["gross", "operating", "net", "fcf", "roic", "roe", "roa", "marginchange", "rule40", "cashconv", "margin3y"]);
     expect(by("Spending")).toEqual(["rnd", "capex", "sga"]);
     expect(by("Balance sheet")).toEqual(["netcash", "de", "current", "ndfcf", "coverage"]);
@@ -281,6 +283,11 @@ describe("words", () => {
     expect(describeScreen(parseView({ state: "ma,nh,me,vt,ri,ct" }).filters)).toBe("Companies based in New England.");
     expect(describeScreen(parseView({ state: "tx" }).filters)).toBe("Companies based in Texas.");
     expect(describeScreen(NO_FILTERS)).toBe("Every company in the screener.");
+    // All but one or two sectors reads as the ones left out.
+    const most = { ...NO_FILTERS, sectors: SECTOR_OPTIONS.filter((s) => s !== "Financials" && s !== "Real estate") };
+    expect(describeScreen(most)).toBe("Companies outside financials and real estate.");
+    expect(sectorChipText(most.sectors)).toBe("Sector: all but Financials and Real estate");
+    expect(sectorChipText(["Technology"])).toBe("Sector: Technology");
   });
 
   it("writes the sort", () => {

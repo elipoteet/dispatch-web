@@ -89,6 +89,7 @@ export const RANGE_FILTERS: readonly RangeFilter[] = [
   // small start doesn't top them with a figure that describes the start.
   { param: "revprior", column: "revenue_prior", label: "Revenue a year earlier", definition: "Sales in the fiscal year before the latest: where 1-year revenue growth starts.", short: "Sales the year before, where growth starts", noun: "revenue a year earlier", phrase: "revenue a year earlier", unit: "money", signed: false, group: "Size and growth" },
   { param: "rev3y", column: "revenue_3y_back", label: "Revenue three years earlier", definition: "Sales three fiscal years before the latest: where the three-year changes start.", short: "Sales three years before", noun: "revenue three years earlier", phrase: "revenue three years earlier", unit: "money", signed: false, group: "Size and growth" },
+  { param: "rev10y", column: "revenue_10y_back", label: "Revenue ten years earlier", definition: "Sales ten fiscal years before the latest: where the 10-year growth starts.", short: "Sales ten years before", noun: "revenue ten years earlier", phrase: "revenue ten years earlier", unit: "money", signed: false, group: "Size and growth" },
   { param: "margin3y", column: "operating_margin_3y_back", label: "Operating margin three years earlier", definition: "Operating margin three fiscal years before the latest: where the three-year margin change starts. Below zero means an operating loss.", short: "Where the margin change starts", noun: "operating margin three years earlier", phrase: "an operating margin three years earlier", unit: "percent", signed: false, group: "Margins and returns" },
 ];
 
@@ -545,7 +546,16 @@ function listWords(items: string[], last: "and" | "or"): string {
   return `${items.slice(0, -1).join(", ")} ${last} ${items[items.length - 1]}`;
 }
 
+// The sectors left out, when that's the shorter list: two or fewer of the
+// twelve choices missing ("all but Financials and Real estate").
+export function sectorsLeftOut(sectors: readonly string[]): string[] | null {
+  const out = SECTOR_OPTIONS.filter((s) => !sectors.includes(s));
+  return out.length > 0 && out.length <= 2 ? out : null;
+}
+
 export function sectorChipText(sectors: readonly string[]): string {
+  const out = sectorsLeftOut(sectors);
+  if (out) return `Sector: all but ${listWords(out, "and")}`;
   return sectors.length <= 3 ? `Sector: ${sectors.join(", ")}` : `Sector: ${sectors.length} chosen`;
 }
 
@@ -611,7 +621,9 @@ function clause(f: RangeFilter, r: Range): string {
 // $500 million."
 export function describeScreen(filters: Filters): string {
   const lead: string[] = [];
-  if (filters.sectors.length) lead.push(`in ${listWords(filters.sectors.map((s) => s.toLowerCase()), "or")}`);
+  const leftOut = sectorsLeftOut(filters.sectors);
+  if (leftOut) lead.push(`outside ${listWords(leftOut.map((s) => s.toLowerCase()), "and")}`);
+  else if (filters.sectors.length) lead.push(`in ${listWords(filters.sectors.map((s) => s.toLowerCase()), "or")}`);
   if (filters.states.length) {
     const ne = [...NEW_ENGLAND] as string[];
     const isNe = filters.states.length === ne.length && ne.every((s) => filters.states.includes(s));

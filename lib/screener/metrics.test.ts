@@ -283,6 +283,8 @@ describe("longer history", () => {
     const m = run();
     expect(m.values.revenue_growth_5y).toBeCloseTo(Math.pow(1000 / 450, 1 / 5) - 1, 10);
     expect(m.values.revenue_growth_10y).toBeCloseTo(Math.pow(1000 / 320, 1 / 10) - 1, 10);
+    // Where the ten-year growth starts, for the screen's starting base.
+    expect(m.values.revenue_10y_back).toBe(320 * M);
   });
 
   it("counts years in a row of growth, stopping at the first that didn't rise", () => {
@@ -300,6 +302,7 @@ describe("longer history", () => {
     expect(m.na.revenue_growth_3y).toBe("history");
     expect(m.na.revenue_growth_5y).toBe("history");
     expect(m.na.revenue_growth_10y).toBe("history");
+    expect(m.na.revenue_10y_back).toBe("history");
     const first = run({ prior: null, history: [1000] });
     expect(first.na.revenue_growth_1y).toBe("history");
     expect(first.na.revenue_growth_years).toBe("history");

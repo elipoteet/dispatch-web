@@ -57,6 +57,9 @@ export const MORE_METRICS = [
   "revenue_prior",
   "revenue_3y_back",
   "operating_margin_3y_back",
+  // Revenue ten fiscal years earlier, where the 10-year growth starts (added
+  // after Eli's review, 17 December 2026).
+  "revenue_10y_back",
 ] as const;
 
 export type MetricKey = (typeof MAIN_METRICS)[number] | (typeof MORE_METRICS)[number];
@@ -528,6 +531,8 @@ export function computeMetrics(company: Assembled, kind: FilerKind, context: Met
   // —— Longer history ——
   results.revenue_growth_5y = cagr(company.revenueHistory, badYears, 5);
   results.revenue_growth_10y = cagr(company.revenueHistory, badYears, 10);
+  // Only where the 10-year growth itself is a figure, so the two always agree.
+  results.revenue_10y_back = results.revenue_growth_10y.value == null ? na(results.revenue_growth_10y.na ?? "history") : ok(v(company.revenueHistory[10])!);
   results.revenue_growth_years = yearsOfGrowth(company.revenueHistory, badYears);
 
   // —— Return on invested capital (main ten) ——

@@ -40,7 +40,7 @@
 // description from its name and why line, sorted by its own measure. Stage C's
 // six addresses that no longer exist redirect to /screener (next.config.ts).
 
-import { NEW_ENGLAND, formatFigure, sameFilters, type Filters, type Order, type RangeFilter, type SortKey } from "@/lib/screener/filters";
+import { NEW_ENGLAND, SECTOR_OPTIONS, formatFigure, sameFilters, type Filters, type Order, type RangeFilter, type SortKey } from "@/lib/screener/filters";
 import { formatMoney } from "@/lib/research/format";
 
 export const SCREEN_GROUPS = [
@@ -96,6 +96,14 @@ export type StartingScreen = {
 //   (the 90th percentile of the screen, 28 points), a share count more
 //   than doubling or down more than a fifth in a year, cash flow negative
 //   and larger than the profit.
+// After Eli's review the same day: the ten-year screen asks for the same
+// $100 million base ten years back (QXO's $27.6 million topped it; 7 of 128
+// companies leave), "Dividends covered" asks for a payout of at least a
+// tenth of free cash flow (Lumen's 0.3% and NVIDIA's 1% topped it: a token
+// dividend is covered by definition; 24 of 135 leave), and "Profits without
+// the cash" leaves out financials and real estate, where loans made or
+// bought count as operating cash flow (PennyMac, Rithm, Safehold, and
+// Katapult, moved to Financials in sectorCorrections.ts).
 export const STARTING_BASE = 1e8;
 
 export type Outlier = {
@@ -144,7 +152,8 @@ export function outlierLine(o: Outlier, r: StartFigures): string | null {
     return v.revprior != null && v.revenue != null ? `${formatMoney(v.revprior)} to ${formatMoney(v.revenue)}` : null;
   }
   if (o.param === "growth10y") {
-    return v.growth10y != null && v.revenue != null ? `${formatMoney(v.revenue / Math.pow(1 + v.growth10y, 10))} to ${formatMoney(v.revenue)}` : null;
+    const then = v.rev10y ?? (v.growth10y != null && v.revenue != null ? v.revenue / Math.pow(1 + v.growth10y, 10) : null);
+    return then != null && v.revenue != null ? `${formatMoney(then)} to ${formatMoney(v.revenue)}` : null;
   }
   if (o.param === "marginchange") {
     return v.margin3y != null && v.operating != null ? `${asPercent(v.margin3y)} to ${asPercent(v.operating)}` : null;
@@ -201,7 +210,7 @@ export const STARTING_SCREENS: readonly StartingScreen[] = [
     title: "Revenue up ten years in a row",
     description: "Sales grew every year for a decade.",
     why: "Sales grew every year for a decade, through 2020 and everything since.",
-    filters: F({ revenue: { min: 2e9, max: null }, years: { min: 10, max: null } }),
+    filters: F({ revenue: { min: 2e9, max: null }, years: { min: 10, max: null }, rev10y: { min: STARTING_BASE, max: null } }),
     sort: "growth10y",
     order: "desc",
     outlier: {
@@ -291,7 +300,7 @@ export const STARTING_SCREENS: readonly StartingScreen[] = [
     title: "Dividends covered by cash flow",
     description: "Pays its dividend with room to spare.",
     why: "Pays its dividend out of free cash flow with room to spare if a year goes badly.",
-    filters: F({ revenue: { min: 1e10, max: null }, divfcf: { min: null, max: 40 } }, { dividend: true }),
+    filters: F({ revenue: { min: 1e10, max: null }, divfcf: { min: 10, max: 40 } }, { dividend: true }),
     sort: "divfcf",
     order: "asc",
   },
@@ -313,7 +322,7 @@ export const STARTING_SCREENS: readonly StartingScreen[] = [
     title: "Profits without the cash",
     description: "Reported profit isn't turning into cash.",
     why: "Reported profit isn't turning into cash. Sometimes it's timing, sometimes accounting. Worth knowing which.",
-    filters: F({ revenue: { min: 2e8, max: null }, net: { min: 0, max: null }, cashconv: { min: null, max: 0.5 } }),
+    filters: F({ revenue: { min: 2e8, max: null }, net: { min: 0, max: null }, cashconv: { min: null, max: 0.5 } }, { sectors: SECTOR_OPTIONS.filter((s) => s !== "Financials" && s !== "Real estate") }),
     sort: "cashconv",
     order: "asc",
     outlier: {

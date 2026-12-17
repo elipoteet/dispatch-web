@@ -49,20 +49,21 @@ const SECRETS = ["SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "VERCEL_TOKEN
 // starting margin for "Margins widening"). A count moves a little every
 // night as filings arrive; one that halves or doubles, or a screen that
 // disappears, means something broke. Until the first nightly run after
-// migration 0033, the four screens with a starting base show no companies.
+// migrations 0033 and 0034, the five screens with a starting base show no
+// companies.
 export const BASELINES = {
   "the-compounder": 31,
   "high-return-on-capital": 100,
-  "revenue-up-ten-years-in-a-row": 128,
+  "revenue-up-ten-years-in-a-row": 121,
   "strong-free-cash-flow": 117,
   "fast-growth-already-profitable": 143,
   "rule-of-40": 118,
   "margins-widening": 44,
   "fast-growth-still-losing-money": 93,
   "buying-back-shares": 88,
-  "dividends-covered-by-cash-flow": 135,
+  "dividends-covered-by-cash-flow": 111,
   "more-cash-than-debt": 144,
-  "profits-without-the-cash": 80,
+  "profits-without-the-cash": 76,
   "issuing-shares-fast": 127,
   "based-in-new-england": 179,
 };
